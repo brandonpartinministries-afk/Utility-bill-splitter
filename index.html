@@ -69,6 +69,7 @@ td:last-child,th:last-child{text-align:right}
  body{background:#fff}main{padding:0;max-width:none}
  .stmt{break-inside:avoid;page-break-after:always;border-color:#000}
  .stmt:last-child{page-break-after:auto}
+ body.one .stmt:not(.sel){display:none}
 }
 </style>
 </head>
@@ -83,6 +84,7 @@ td:last-child,th:last-child{text-align:right}
 <div id="view"></div>
 <datalist id="types"><option>Electric</option><option>Water</option><option>Sewer</option><option>Gas</option><option>Internet</option><option>Trash</option><option>Cable</option></datalist>
 </main>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
 <script>
 const $=s=>document.querySelector(s);
 const esc=s=>String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
@@ -119,6 +121,7 @@ function warning(b){
 const anyWarn=()=>S.bills.some(b=>warning(b));
 
 function render(){
+ document.body.classList.remove('one');document.querySelectorAll('.stmt.sel').forEach(e=>e.classList.remove('sel'));
  document.querySelectorAll('.tabs button').forEach(b=>b.setAttribute('aria-selected',b.dataset.v===tab));
  $('#view').innerHTML=tab==='people'?vPeople():tab==='bills'?vBills():vStmts();
  liveUpdate();
@@ -169,18 +172,43 @@ function vStmts(){
  return `<section class="card noprint"><h2>Summary</h2><table>${rows.map(r=>`<tr><td>${esc(pname(r.p))}</td><td>${money(r.total)}</td></tr>`).join('')}
  <tr class="tot"><td>Total billed</td><td>${money(grand)}</td></tr></table>
  ${anyWarn()||grand!==billTotal?'<p class="warn">Some bills are not fully assigned. Check the Bills tab.</p>':''}
- <button class="btn pri" data-c="print">Print or save as PDF</button><p class="note">Prints every statement, one per page. On iPhone: tap the button, pinch out on the preview, then tap Share and Save to Files.</p></section>`
- +rows.map(r=>`<article class="stmt"><div class="stub"><div><div class="who2">${esc(pname(r.p))}</div><div class="note">Utility statement</div></div>
+ <p class="note">Each statement below has its own Copy, Print and Save PDF buttons.</p></section>`
+ +rows.map(r=>`<article class="stmt" data-sp="${r.p.id}"><div class="stub"><div><div class="who2">${esc(pname(r.p))}</div><div class="note">Utility statement</div></div>
  <div class="due"><div class="note">Amount due${m.due?' by '+esc(m.due):''}</div><div class="big">${money(r.total)}</div></div></div>
  <div class="sb"><div class="meta">${m.property?`<span>Property</span><b>${esc(m.property)}</b>`:''}${m.period?`<span>Period</span><b>${esc(m.period)}</b>`:''}${m.payto?`<span>Pay to</span><b>${esc(m.payto)}</b>`:''}</div>
  <table>${r.items.map(i=>`<tr class="li"><td>${esc(i.name)}<small>${esc(i.d)}</small></td><td>${money(i.c)}</td></tr>`).join('')||'<tr><td class="note">No charges</td><td></td></tr>'}
  <tr class="tot"><td>Total due</td><td>${money(r.total)}</td></tr></table></div>
- <div class="acts"><button class="btn sm" data-c="copy" data-p="${r.p.id}">Copy as text</button></div></article>`).join('');
+ <div class="acts" style="gap:8px;flex-wrap:wrap"><button class="btn sm" data-c="copy" data-p="${r.p.id}">Copy as text</button><button class="btn sm" data-c="print">Print</button><button class="btn sm pri" data-c="pdf" data-p="${r.p.id}">Save PDF</button></div></article>`).join('');
 }
 function stmtText(pid){
  const r=build().find(x=>x.p.id===pid),m=S.meta;
  return [`Utility statement for ${pname(r.p)}`,m.property?`Property: ${m.property}`:false,m.period?`Period: ${m.period}`:false,'',
   ...r.items.map(i=>`${i.name}: ${money(i.c)} (${i.d})`),'',`Total due: ${money(r.total)}${m.due?' by '+m.due:''}`,m.payto?`Pay to: ${m.payto}`:false].filter(x=>x!==false).join('\n');
+}
+async function pdf(pid,btn){
+ const J=window.jspdf&&window.jspdf.jsPDF;
+ if(!J){btn.textContent='PDF unavailable';return}
+ const r=build().find(x=>x.p.id===pid),m=S.meta,d=new J({unit:'pt',format:'letter'});
+ try{d.addImage(document.querySelector('link[rel=apple-touch-icon]').href,'PNG',50,40,48,48)}catch(e){}
+ d.setFont('helvetica','bold');d.setFontSize(20);d.text(pname(r.p),110,64);
+ d.setFont('helvetica','normal');d.setFontSize(10);d.setTextColor(100);d.text('Utility statement',110,80);
+ d.text('Amount due'+(m.due?' by '+m.due:''),562,58,{align:'right'});
+ d.setFont('helvetica','bold');d.setFontSize(24);d.setTextColor(11,110,91);d.text(money(r.total),562,84,{align:'right'});
+ d.setTextColor(0);d.setDrawColor(150);d.setLineDashPattern([4,3],0);d.line(50,104,562,104);d.setLineDashPattern([],0);
+ let y=130;d.setFontSize(10);
+ [['Property',m.property],['Period',m.period],['Pay to',m.payto]].forEach(([k,v])=>{if(!v)return;
+  d.setFont('helvetica','normal');d.setTextColor(100);d.text(k,50,y);d.setTextColor(0);
+  const ls=d.splitTextToSize(v,430);d.text(ls,120,y);y+=14*ls.length});
+ y+=14;
+ r.items.forEach(i=>{if(y>700){d.addPage();y=60}
+  d.setFont('helvetica','normal');d.setFontSize(12);d.setTextColor(0);d.text(i.name,50,y);d.text(money(i.c),562,y,{align:'right'});
+  d.setFontSize(9);d.setTextColor(110);d.text(i.d,50,y+12);y+=34});
+ d.setDrawColor(0);d.setLineWidth(1.5);d.line(50,y-8,562,y-8);
+ d.setFont('helvetica','bold');d.setFontSize(14);d.setTextColor(0);d.text('Total due',50,y+12);d.text(money(r.total),562,y+12,{align:'right'});
+ const name=pname(r.p).replace(/[^\w-]+/g,'-')+'-utility-statement.pdf';
+ try{const f=new File([d.output('blob')],name,{type:'application/pdf'});
+  if(navigator.canShare&&navigator.canShare({files:[f]})){await navigator.share({files:[f]});return}}catch(e){if(e&&e.name==='AbortError')return}
+ d.save(name);
 }
 function copy(text,btn){
  const ok=()=>{btn.textContent='Copied';setTimeout(()=>btn.textContent='Copy as text',1500)};
@@ -211,7 +239,8 @@ document.addEventListener('click',e=>{
   case 'delbill':S.bills=S.bills.filter(b=>b.id!==d.b);break;
   case 'mode':{const b=bill(d.b);b.mode=d.m;b.a={};break}
   case 'copy':copy(stmtText(d.p),t);return;
-  case 'print':try{window.print()}catch(err){}return;
+  case 'print':{const a=t.closest('.stmt');document.body.classList.add('one');a.classList.add('sel');window.addEventListener('afterprint',()=>{document.body.classList.remove('one');a.classList.remove('sel')},{once:true});try{window.print()}catch(err){}return}
+  case 'pdf':pdf(d.p,t);return;
  }
  save();render();
 });
