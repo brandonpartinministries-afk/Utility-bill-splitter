@@ -169,7 +169,7 @@ function vStmts(){
  return `<section class="card noprint"><h2>Summary</h2><table>${rows.map(r=>`<tr><td>${esc(pname(r.p))}</td><td>${money(r.total)}</td></tr>`).join('')}
  <tr class="tot"><td>Total billed</td><td>${money(grand)}</td></tr></table>
  ${anyWarn()||grand!==billTotal?'<p class="warn">Some bills are not fully assigned. Check the Bills tab.</p>':''}
- <p class="note">To save every statement as a PDF, use Export → PDF on this page.</p></section>`
+ <button class="btn pri" data-c="print">Print or save as PDF</button><p class="note">Prints every statement, one per page. On iPhone: tap the button, pinch out on the preview, then tap Share and Save to Files.</p></section>`
  +rows.map(r=>`<article class="stmt"><div class="stub"><div><div class="who2">${esc(pname(r.p))}</div><div class="note">Utility statement</div></div>
  <div class="due"><div class="note">Amount due${m.due?' by '+esc(m.due):''}</div><div class="big">${money(r.total)}</div></div></div>
  <div class="sb"><div class="meta">${m.property?`<span>Property</span><b>${esc(m.property)}</b>`:''}${m.period?`<span>Period</span><b>${esc(m.period)}</b>`:''}${m.payto?`<span>Pay to</span><b>${esc(m.payto)}</b>`:''}</div>
@@ -211,6 +211,7 @@ document.addEventListener('click',e=>{
   case 'delbill':S.bills=S.bills.filter(b=>b.id!==d.b);break;
   case 'mode':{const b=bill(d.b);b.mode=d.m;b.a={};break}
   case 'copy':copy(stmtText(d.p),t);return;
+  case 'print':try{window.print()}catch(err){}return;
  }
  save();render();
 });
