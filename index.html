@@ -169,7 +169,7 @@ td:last-child,th:last-child{text-align:right}
 .tm .rg .btn{margin-bottom:2px}
 .who.t{flex-wrap:wrap}
 @media print{.apps,#fuelApp,#pmApp,#calcApp{display:none!important}}
-</style>
+.pdates{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px;margin:-2px 0 12px;padding:10px;border:1px solid var(--line,#ddd);border-radius:10px}.pdates .note{grid-column:1/-1;margin:0}</style>
 </head>
 <body>
 <main>
@@ -437,8 +437,8 @@ function vPeople(){
  <label class="f">Pay to (name, Venmo, address…)<input data-f="meta" data-k="payto" value="${esc(m.payto)}" placeholder="Landlord name or payment info"></label>
  <div class="grid2"><label class="f">First payment date<input type="date" data-f="meta" data-k="first" value="${esc(m.first||'')}"></label><label class="f">Payment frequency<select data-f="meta" data-k="freq">${FREQ.map(([k,l])=>`<option value="${k}" ${(m.freq||'monthly')===k?'selected':''}>${l}</option>`).join('')}</select></label></div></section>
  <section class="card"><h2>People splitting the bills</h2>
- ${S.people.map(p=>`<div class="row"><input class="grow" data-f="pname" data-p="${p.id}" value="${esc(p.name)}" placeholder="Name" aria-label="Name"><div class="amt" style="width:112px"><input type="number" inputmode="numeric" min="1" max="60" step="1" data-f="ppay" data-p="${p.id}" value="${esc(p.n||'')}" placeholder="1" aria-label="Number of payments for ${esc(p.name)}"><span>pmts</span></div><button class="btn sm" data-c="delperson" data-p="${p.id}">Remove</button></div>`).join('')||'<p class="empty">Add the first person.</p>'}
- <p class="note">Payments: split each person's total into this many equal payments (default 1).</p>
+ ${S.people.map(p=>`<div class="row"><input class="grow" data-f="pname" data-p="${p.id}" value="${esc(p.name)}" placeholder="Name" aria-label="Name"><div class="amt" style="width:112px"><input type="number" inputmode="numeric" min="1" max="60" step="1" data-f="ppay" data-p="${p.id}" value="${esc(p.n||'')}" placeholder="1" aria-label="Number of payments for ${esc(p.name)}"><span>pmts</span></div><button class="btn sm" data-c="delperson" data-p="${p.id}">Remove</button></div>${nPay(p)>1?`<div class="pdates">${Array.from({length:nPay(p)},(_,i)=>`<label class="f">Payment ${i+1} due<input type="date" data-f="pdate" data-p="${p.id}" data-i="${i}" value="${esc((p.dates&&p.dates[i])||'')}" title="${esc(payDate(i,{})||'Pick a date')}"></label>`).join('')}<p class="note">Pick a date for any payment, or leave blank to use the first payment date and frequency${S.meta.first?'':' (set above)'}.</p></div>`:''}`).join('')||'<p class="empty">Add the first person.</p>'}
+ <p class="note">Payments: split each person's total into this many equal payments (default 1). Each payment gets its own choosable due date.</p>
  <button class="btn" data-c="addperson">Add person</button></section>`;
 }
 function vBills(){
@@ -466,12 +466,14 @@ function liveUpdate(){
 }
 const FREQ=[['weekly','Weekly'],['biweekly','Every 2 weeks'],['monthly','Monthly']];
 const nPay=p=>Math.min(Math.max(parseInt(p.n)||1,1),60);
-function payDate(i){const f=S.meta.first;if(!f)return '';const [y,mo,d]=f.split('-').map(Number),fr=S.meta.freq||'monthly';let dt;
+const fmtD=dt=>dt.toLocaleDateString('en-US',{month:'short',day:'numeric',year:'numeric'});
+function payDate(i,p){const c=p&&p.dates&&p.dates[i];if(c){const [cy,cm,cd]=c.split('-').map(Number);return fmtD(new Date(cy,cm-1,cd))}
+ const f=S.meta.first;if(!f)return '';const [y,mo,d]=f.split('-').map(Number),fr=S.meta.freq||'monthly';let dt;
  if(fr==='monthly'){const last=new Date(y,mo+i,0).getDate();dt=new Date(y,mo-1+i,Math.min(d,last))}
  else dt=new Date(y,mo-1,d+i*(fr==='weekly'?7:14));
- return dt.toLocaleDateString('en-US',{month:'short',day:'numeric',year:'numeric'})}
+ return fmtD(dt)}
 function mkPlan(p,total){if(total<=0)return [];const n=nPay(p),base=Math.floor(total/n),rem=total-base*n;
- return Array.from({length:n},(_,i)=>({n:i+1,c:base+(i<rem?1:0),date:payDate(i)}))}
+ return Array.from({length:n},(_,i)=>({n:i+1,c:base+(i<rem?1:0),date:payDate(i,p)}))}
 const planNote=pl=>pl.length>1?`${pl.length} payments of ${pl[0].c===pl[pl.length-1].c?'':'about '}${money(pl[0].c)}`:'';
 const sched=r=>r.plan.length>1?`<h3 class="sch">Payment schedule</h3><table>${r.plan.map(x=>`<tr class="li"><td>Payment ${x.n} of ${r.plan.length}${x.date?`<small>${esc(x.date)}</small>`:''}</td><td>${money(x.c)}</td></tr>`).join('')}</table>`:'';
 function build(){
@@ -559,6 +561,7 @@ V.addEventListener('input',e=>{
  if(d.f==='meta')S.meta[d.k]=t.value;
  else if(d.f==='pname')person(d.p).name=t.value;
  else if(d.f==='ppay')person(d.p).n=t.value;
+ else if(d.f==='pdate'){const q=person(d.p);(q.dates=q.dates||[])[+d.i]=t.value}
  else if(d.f==='bname')bill(d.b).name=t.value;
  else if(d.f==='bamt'){bill(d.b).amount=t.value;liveUpdate()}
  else if(d.f==='btime'){ensureR(bill(d.b),d.p)[+d.i][d.t]=t.value;liveUpdate()}
@@ -569,6 +572,7 @@ V.addEventListener('input',e=>{
 V.addEventListener('change',e=>{
  const t=e.target,d=t.dataset;
  if(d.f==='balloc'&&t.type==='checkbox'){bill(d.b).a[d.p]=t.checked;save();render()}
+ else if(d.f==='ppay'){save();render()}
  else if(d.f==='btm'){bill(d.b).tm=t.value;save();render()}
  else if(d.f==='bper'){save();render()}
  else if(d.f==='btime'){liveUpdate()}
