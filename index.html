@@ -169,7 +169,7 @@ td:last-child,th:last-child{text-align:right}
 .tm .rg .btn{margin-bottom:2px}
 .who.t{flex-wrap:wrap}
 @media print{.apps,#fuelApp,#pmApp,#calcApp{display:none!important}}
-.pdates{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px;margin:-2px 0 12px;padding:10px;border:1px solid var(--line,#ddd);border-radius:10px}.pdates .note{grid-column:1/-1;margin:0}</style>
+.pdates .pp{display:grid;grid-template-columns:1fr 1fr;gap:8px}.pdates{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:8px;margin:-2px 0 12px;padding:10px;border:1px solid var(--line,#ddd);border-radius:10px}.pdates .note{grid-column:1/-1;margin:0}</style>
 </head>
 <body>
 <main>
@@ -437,8 +437,8 @@ function vPeople(){
  <label class="f">Pay to (name, Venmo, address…)<input data-f="meta" data-k="payto" value="${esc(m.payto)}" placeholder="Landlord name or payment info"></label>
  <div class="grid2"><label class="f">First payment date<input type="date" data-f="meta" data-k="first" value="${esc(m.first||'')}"></label><label class="f">Payment frequency<select data-f="meta" data-k="freq">${FREQ.map(([k,l])=>`<option value="${k}" ${(m.freq||'monthly')===k?'selected':''}>${l}</option>`).join('')}</select></label></div></section>
  <section class="card"><h2>People splitting the bills</h2>
- ${S.people.map(p=>`<div class="row"><input class="grow" data-f="pname" data-p="${p.id}" value="${esc(p.name)}" placeholder="Name" aria-label="Name"><div class="amt" style="width:112px"><input type="number" inputmode="numeric" min="1" max="60" step="1" data-f="ppay" data-p="${p.id}" value="${esc(p.n||'')}" placeholder="1" aria-label="Number of payments for ${esc(p.name)}"><span>pmts</span></div><button class="btn sm" data-c="delperson" data-p="${p.id}">Remove</button></div>${nPay(p)>1?`<div class="pdates">${Array.from({length:nPay(p)},(_,i)=>`<label class="f">Payment ${i+1} due<input type="date" data-f="pdate" data-p="${p.id}" data-i="${i}" value="${esc((p.dates&&p.dates[i])||'')}" title="${esc(payDate(i,{})||'Pick a date')}"></label>`).join('')}<p class="note">Pick a date for any payment, or leave blank to use the first payment date and frequency${S.meta.first?'':' (set above)'}.</p></div>`:''}`).join('')||'<p class="empty">Add the first person.</p>'}
- <p class="note">Payments: split each person's total into this many equal payments (default 1). Each payment gets its own choosable due date.</p>
+ ${S.people.map(p=>`<div class="row"><input class="grow" data-f="pname" data-p="${p.id}" value="${esc(p.name)}" placeholder="Name" aria-label="Name"><div class="amt" style="width:112px"><input type="number" inputmode="numeric" min="1" max="60" step="1" data-f="ppay" data-p="${p.id}" value="${esc(p.n||'')}" placeholder="1" aria-label="Number of payments for ${esc(p.name)}"><span>pmts</span></div><button class="btn sm" data-c="delperson" data-p="${p.id}">Remove</button></div><div class="pdates">${Array.from({length:nPay(p)},(_,i)=>`<div class="pp"><label class="f">${nPay(p)>1?'Payment '+(i+1)+' due':'Due date'}<input type="date" data-f="pdate" data-p="${p.id}" data-i="${i}" value="${esc((p.dates&&p.dates[i])||'')}" title="${esc(payDate(i,{})||'Pick a date')}"></label><label class="f">Amount paid<span class="amt"><span>$</span><input type="number" inputmode="decimal" step="0.01" min="0" data-f="ppaid" data-p="${p.id}" data-i="${i}" value="${esc((p.paid&&p.paid[i])||'')}" placeholder="0.00" aria-label="Amount paid on payment ${i+1} for ${esc(p.name)}"></span></label></div>`).join('')}<p class="note">Choose a due date for each payment (blank uses the first payment date and frequency${S.meta.first?'':', set above'}). Enter an amount paid to reduce what is owed.</p></div>`).join('')||'<p class="empty">Add the first person.</p>'}
+ <p class="note">Payments: split each person's total into this many equal payments (default 1). Each payment gets its own due date and an optional amount paid.</p>
  <button class="btn" data-c="addperson">Add person</button></section>`;
 }
 function vBills(){
@@ -473,16 +473,18 @@ function payDate(i,p){const c=p&&p.dates&&p.dates[i];if(c){const [cy,cm,cd]=c.sp
  else dt=new Date(y,mo-1,d+i*(fr==='weekly'?7:14));
  return fmtD(dt)}
 function mkPlan(p,total){if(total<=0)return [];const n=nPay(p),base=Math.floor(total/n),rem=total-base*n;
- return Array.from({length:n},(_,i)=>({n:i+1,c:base+(i<rem?1:0),date:payDate(i,p)}))}
+ return Array.from({length:n},(_,i)=>({n:i+1,c:base+(i<rem?1:0),date:payDate(i,p),paid:Math.max(0,Math.round((parseFloat(p.paid&&p.paid[i])||0)*100))}))}
 const planNote=pl=>pl.length>1?`${pl.length} payments of ${pl[0].c===pl[pl.length-1].c?'':'about '}${money(pl[0].c)}`:'';
-const sched=r=>r.plan.length>1?`<h3 class="sch">Payment schedule</h3><table>${r.plan.map(x=>`<tr class="li"><td>Payment ${x.n} of ${r.plan.length}${x.date?`<small>${esc(x.date)}</small>`:''}</td><td>${money(x.c)}</td></tr>`).join('')}</table>`:'';
+const showSch=r=>r.plan.length>1||r.paid>0;
+const balLabel=r=>r.bal<0?'Overpaid (credit)':'Balance remaining';
+const sched=r=>showSch(r)?`<h3 class="sch">Payment schedule</h3><table>${r.plan.map(x=>`<tr class="li"><td>Payment ${x.n} of ${r.plan.length}${x.date?`<small>${esc(x.date)}</small>`:''}${x.paid?`<small>Paid ${money(x.paid)}</small>`:''}</td><td>${money(x.c)}</td></tr>`).join('')}${r.paid>0?`<tr class="li"><td>Total paid</td><td>&minus;${money(r.paid)}</td></tr><tr class="tot"><td>${balLabel(r)}</td><td>${money(Math.abs(r.bal))}</td></tr>`:''}</table>`:'';
 function build(){
  const rows=S.people.map(p=>({p,items:[],total:0}));
  S.bills.forEach(b=>{const sh=shares(b),amt=cents(b),inc=S.people.filter(p=>b.a[p.id]!==false).length;
   rows.forEach(r=>{const c=sh[r.p.id];if(c>0){
    let d=b.mode==='equal'?`${money(amt)} ÷ ${inc}`:b.mode==='percent'?`${parseFloat(b.a[r.p.id])}% of ${money(amt)}`:b.mode==='time'?timeDesc(b,r.p.id,amt):`Fixed share of ${money(amt)}`;
    r.items.push({name:b.name.trim()||'Bill',d,c});r.total+=c}})});
- rows.forEach(r=>r.plan=mkPlan(r.p,r.total));
+ rows.forEach(r=>{r.plan=mkPlan(r.p,r.total);r.paid=r.plan.reduce((s,x)=>s+x.paid,0);r.bal=r.total-r.paid});
  return rows;
 }
 function vStmts(){
@@ -493,7 +495,7 @@ function vStmts(){
  ${anyWarn()||grand!==billTotal?'<p class="warn">Some bills are not fully assigned. Check the Calculator tab.</p>':''}
  <p class="note">Each statement below has its own Copy, Print and Save PDF buttons.</p></section>`
  +rows.map(r=>`<article class="stmt" data-sp="${r.p.id}"><div class="stub"><div><div class="who2">${esc(pname(r.p))}</div><div class="note">Utility statement</div></div>
- <div class="due"><div class="note">Amount due${m.due?' by '+esc(m.due):''}</div><div class="big">${money(r.total)}</div><div class="note">${planNote(r.plan)}</div></div></div>
+ <div class="due"><div class="note">${r.paid>0?balLabel(r):'Amount due'}${m.due?' by '+esc(m.due):''}</div><div class="big">${money(r.paid>0?Math.abs(r.bal):r.total)}</div><div class="note">${r.paid>0?money(r.paid)+' paid of '+money(r.total):planNote(r.plan)}</div></div></div>
  <div class="sb"><div class="meta">${m.property?`<span>Property</span><b>${esc(m.property)}</b>`:''}${m.period?`<span>Period</span><b>${esc(m.period)}</b>`:''}${m.payto?`<span>Pay to</span><b>${esc(m.payto)}</b>`:''}</div>
  <table>${r.items.map(i=>`<tr class="li"><td>${esc(i.name)}<small>${esc(i.d)}</small></td><td>${money(i.c)}</td></tr>`).join('')||'<tr><td class="note">No charges</td><td></td></tr>'}
  <tr class="tot"><td>Total due</td><td>${money(r.total)}</td></tr></table>${sched(r)}</div>
@@ -502,7 +504,7 @@ function vStmts(){
 function stmtText(pid){
  const r=build().find(x=>x.p.id===pid),m=S.meta;
  return [`Utility statement for ${pname(r.p)}`,m.property?`Property: ${m.property}`:false,m.period?`Period: ${m.period}`:false,'',
-  ...r.items.map(i=>`${i.name}: ${money(i.c)} (${i.d})`),'',`Total due: ${money(r.total)}${m.due?' by '+m.due:''}`,m.payto?`Pay to: ${m.payto}`:false,...(r.plan.length>1?['','Payment schedule:',...r.plan.map(x=>`Payment ${x.n} of ${r.plan.length}${x.date?' ('+x.date+')':''}: ${money(x.c)}`)]:[])].filter(x=>x!==false).join('\n');
+  ...r.items.map(i=>`${i.name}: ${money(i.c)} (${i.d})`),'',`Total due: ${money(r.total)}${m.due?' by '+m.due:''}`,m.payto?`Pay to: ${m.payto}`:false,...(showSch(r)?['','Payment schedule:',...r.plan.map(x=>`Payment ${x.n} of ${r.plan.length}${x.date?' ('+x.date+')':''}: ${money(x.c)}${x.paid?' - paid '+money(x.paid):''}`),...(r.paid>0?['',`Total paid: ${money(r.paid)}`,`${balLabel(r)}: ${money(Math.abs(r.bal))}`]:[])]:[])].filter(x=>x!==false).join('\n');
 }
 async function pdf(pid,btn){
  const J=window.jspdf&&window.jspdf.jsPDF;
@@ -511,8 +513,8 @@ async function pdf(pid,btn){
  try{d.addImage(document.querySelector('link[rel=apple-touch-icon]').href,'PNG',50,40,48,48)}catch(e){}
  d.setFont('helvetica','bold');d.setFontSize(20);d.text(pname(r.p),110,64);
  d.setFont('helvetica','normal');d.setFontSize(10);d.setTextColor(100);d.text('Utility statement',110,80);
- d.text('Amount due'+(m.due?' by '+m.due:''),562,58,{align:'right'});
- d.setFont('helvetica','bold');d.setFontSize(24);d.setTextColor(11,110,91);d.text(money(r.total),562,84,{align:'right'});
+ d.text((r.paid>0?balLabel(r):'Amount due')+(m.due?' by '+m.due:''),562,58,{align:'right'});
+ d.setFont('helvetica','bold');d.setFontSize(24);d.setTextColor(11,110,91);d.text(money(r.paid>0?Math.abs(r.bal):r.total),562,84,{align:'right'});
  d.setTextColor(0);d.setDrawColor(150);d.setLineDashPattern([4,3],0);d.line(50,104,562,104);d.setLineDashPattern([],0);
  let y=130;d.setFontSize(10);
  [['Property',m.property],['Period',m.period],['Pay to',m.payto]].forEach(([k,v])=>{if(!v)return;
@@ -524,8 +526,9 @@ async function pdf(pid,btn){
   d.setFontSize(9);d.setTextColor(110);d.text(i.d,50,y+12);y+=34});
  d.setDrawColor(0);d.setLineWidth(1.5);d.line(50,y-8,562,y-8);
  d.setFont('helvetica','bold');d.setFontSize(14);d.setTextColor(0);d.text('Total due',50,y+12);d.text(money(r.total),562,y+12,{align:'right'});
- if(r.plan.length>1){let yy=y+44;d.setFont('helvetica','bold');d.setFontSize(11);d.setTextColor(0);d.text('Payment schedule',50,yy);yy+=18;d.setFont('helvetica','normal');
-  r.plan.forEach(x=>{if(yy>740){d.addPage();yy=60}d.text('Payment '+x.n+' of '+r.plan.length+(x.date?'  -  '+x.date:''),50,yy);d.text(money(x.c),562,yy,{align:'right'});yy+=16})}
+ if(showSch(r)){let yy=y+44;d.setFont('helvetica','bold');d.setFontSize(11);d.setTextColor(0);d.text('Payment schedule',50,yy);yy+=18;d.setFont('helvetica','normal');
+  r.plan.forEach(x=>{if(yy>740){d.addPage();yy=60}d.text('Payment '+x.n+' of '+r.plan.length+(x.date?'  -  '+x.date:''),50,yy);d.text(money(x.c),562,yy,{align:'right'});yy+=16;if(x.paid){d.setFontSize(9);d.setTextColor(110);d.text('Paid '+money(x.paid),70,yy-2);d.setFontSize(11);d.setTextColor(0);yy+=12}});
+  if(r.paid>0){if(yy>720){d.addPage();yy=60}d.setFont('helvetica','normal');d.text('Total paid',50,yy);d.text('-'+money(r.paid),562,yy,{align:'right'});yy+=20;d.setFont('helvetica','bold');d.setFontSize(14);d.text(balLabel(r),50,yy);d.text(money(Math.abs(r.bal)),562,yy,{align:'right'})}}
  const name=pname(r.p).replace(/[^\w-]+/g,'-')+'-utility-statement.pdf';
  try{const f=new File([d.output('blob')],name,{type:'application/pdf'});
   if(navigator.canShare&&navigator.canShare({files:[f]})){await navigator.share({files:[f]});return}}catch(e){if(e&&e.name==='AbortError')return}
@@ -561,6 +564,7 @@ V.addEventListener('input',e=>{
  if(d.f==='meta')S.meta[d.k]=t.value;
  else if(d.f==='pname')person(d.p).name=t.value;
  else if(d.f==='ppay')person(d.p).n=t.value;
+ else if(d.f==='ppaid'){const q=person(d.p);(q.paid=q.paid||[])[+d.i]=t.value}
  else if(d.f==='pdate'){const q=person(d.p);(q.dates=q.dates||[])[+d.i]=t.value}
  else if(d.f==='bname')bill(d.b).name=t.value;
  else if(d.f==='bamt'){bill(d.b).amount=t.value;liveUpdate()}
