@@ -421,11 +421,54 @@ function warning(b){
 }
 const anyWarn=()=>S.bills.some(b=>warning(b));
 
+/* ---- 12 months of saved bills. The open month is S.meta/people/bills; the rest wait in S.months ---- */
+const MAXM=12;
+const thisMonth=()=>ymd(new Date()).slice(0,7);
+const isKey=k=>/^\d{4}-(0[1-9]|1[0-2])$/.test(k);
+const mName=k=>{const [y,m]=k.split('-').map(Number);return new Date(y,m-1,1).toLocaleDateString('en-US',{month:'long',year:'numeric'})};
+const nextKey=k=>{const [y,m]=k.split('-').map(Number);return ymd(new Date(y,m,1)).slice(0,7)};
+if(!S.months)S.months={};
+if(!isKey(S.cur||'')){S.cur=thisMonth();save()}
+const mKeys=()=>[S.cur,...Object.keys(S.months)].sort().reverse();
+let delArmed=false,mMsg='';
+function openMonth(k){
+ if(k===S.cur||!S.months[k])return;
+ S.months[S.cur]={meta:S.meta,people:S.people,bills:S.bills};
+ const m=S.months[k];delete S.months[k];
+ S.cur=k;S.meta=m.meta;S.people=m.people;S.bills=m.bills;
+}
+/* New month: same people and bill setup; amounts, dates and payments start blank */
+function addMonth(k){
+ if(!isKey(k)){mMsg='Pick a month first.';return}
+ if(k===S.cur||S.months[k]){openMonth(k);return}
+ if(mKeys().length>=MAXM){mMsg='12 months are saved. Delete one to add another.';return}
+ const meta={property:S.meta.property,payto:S.meta.payto,freq:S.meta.freq,period:mName(k),due:'',first:''};
+ const people=S.people.map(p=>({id:p.id,name:p.name,n:p.n}));
+ const bills=S.bills.map(b=>({id:uid(),name:b.name,amount:'',mode:b.mode,tm:b.tm,pd:b.pd,pm:b.pm,fuel:b.fuel,a:b.mode==='time'?{}:{...b.a}}));
+ S.months[k]={meta,people,bills};openMonth(k);
+}
+function delMonth(){
+ delete S.months[S.cur];
+ const k=Object.keys(S.months).sort().reverse()[0],m=S.months[k];delete S.months[k];
+ S.cur=k;S.meta=m.meta;S.people=m.people;S.bills=m.bills;
+}
+function monthBar(){
+ const keys=mKeys(),full=keys.length>=MAXM;
+ return `<section class="card noprint"><h2>Month</h2>
+ <select data-f="msel" aria-label="Saved month" style="width:100%">${keys.map(k=>`<option value="${k}" ${k===S.cur?'selected':''}>${mName(k)}</option>`).join('')}</select>
+ <p class="note">${keys.length} of ${MAXM} months saved. Changes save to the month shown.</p>
+ <div class="row" style="flex-wrap:wrap"><input class="grow" type="month" data-mnew value="${nextKey(keys[0])}" aria-label="Month to add">
+ <button class="btn sm pri" data-c="addmonth" ${full?'disabled':''}>Add month</button><button class="btn sm" data-c="movemonth">Relabel open month</button></div>
+ ${keys.length>1?`<button class="btn sm" data-c="delmonth">${delArmed?'Tap again to delete '+mName(S.cur):'Delete this month'}</button>`:''}
+ ${full?'<p class="note">12 months are saved. Delete one to add another.</p>':''}<p class="warn">${esc(mMsg)}</p></section>`;
+}
+document.addEventListener('change',e=>{if(e.target.dataset.f!=='msel')return;openMonth(e.target.value);delArmed=false;mMsg='';save();render()});
+
 function render(){
  document.body.classList.remove('one');document.querySelectorAll('.stmt.sel').forEach(e=>e.classList.remove('sel'));
  document.querySelectorAll('#calcApp .tabs button').forEach(b=>b.setAttribute('aria-selected',b.dataset.v===tab));
- $('#view').innerHTML=vStmts();
- $('#cview').innerHTML=tab==='bills'?vBills():vPeople();
+ $('#view').innerHTML=monthBar()+vStmts();
+ $('#cview').innerHTML=monthBar()+(tab==='bills'?vBills():vPeople());
  liveUpdate();
 }
 function vPeople(){
@@ -529,7 +572,7 @@ async function pdf(pid,btn){
  if(showSch(r)){let yy=y+44;d.setFont('helvetica','bold');d.setFontSize(11);d.setTextColor(0);d.text('Payment schedule',50,yy);yy+=18;d.setFont('helvetica','normal');
   r.plan.forEach(x=>{if(yy>740){d.addPage();yy=60}d.text('Payment '+x.n+' of '+r.plan.length+(x.date?'  -  '+x.date:''),50,yy);d.text(money(x.c),562,yy,{align:'right'});yy+=16;if(x.paid){d.setFontSize(9);d.setTextColor(110);d.text('Paid '+money(x.paid),70,yy-2);d.setFontSize(11);d.setTextColor(0);yy+=12}});
   if(r.paid>0){if(yy>720){d.addPage();yy=60}d.setFont('helvetica','normal');d.text('Total paid',50,yy);d.text('-'+money(r.paid),562,yy,{align:'right'});yy+=20;d.setFont('helvetica','bold');d.setFontSize(14);d.text(balLabel(r),50,yy);d.text(money(Math.abs(r.bal)),562,yy,{align:'right'})}}
- const name=pname(r.p).replace(/[^\w-]+/g,'-')+'-utility-statement.pdf';
+ const name=pname(r.p).replace(/[^\w-]+/g,'-')+'-'+S.cur+'-utility-statement.pdf';
  try{const f=new File([d.output('blob')],name,{type:'application/pdf'});
   if(navigator.canShare&&navigator.canShare({files:[f]})){await navigator.share({files:[f]});return}}catch(e){if(e&&e.name==='AbortError')return}
  d.save(name);
@@ -548,14 +591,14 @@ window.pmToBill=function(d){
   b.a[p.id]={r:x.r.map(r=>({s:r.s,e:r.e}))}});
  save();render();
 };
-window.refreshStmts=()=>{$('#view').innerHTML=vStmts()};
+window.refreshStmts=()=>{$('#view').innerHTML=monthBar()+vStmts()};
 window.openBills=()=>{tab='bills';render();window.scrollTo(0,0)};
 window.fuelToBill=function(on,c){
  let b=S.bills.find(x=>x.fuel),ch=false;
  if(!on){if(b){S.bills=S.bills.filter(x=>x!==b);ch=true}}
  else{const amt=c===null?'':(Math.round(c*100)/100).toFixed(2);
   if(!b&&c!==null){S.bills.push({id:uid(),name:'Fuel',amount:amt,mode:'equal',a:{},fuel:true});ch=true}
-  else if(b&&b.amount!==amt){b.amount=amt;ch=true}}
+  else if(b&&c!==null&&b.amount!==amt){b.amount=amt;ch=true}}
  if(ch){save();render()}
 };
 const V=document.getElementById('calcApp'),bill=id=>S.bills.find(b=>b.id===id),person=id=>S.people.find(p=>p.id===id);
@@ -583,7 +626,12 @@ V.addEventListener('change',e=>{
 });
 document.addEventListener('click',e=>{
  const t=e.target.closest('[data-c]');if(!t)return;const d=t.dataset;
+ mMsg='';if(d.c!=='delmonth')delArmed=false;
  switch(d.c){
+  case 'addmonth':addMonth(t.closest('section').querySelector('[data-mnew]').value);break;
+  case 'movemonth':{const k=t.closest('section').querySelector('[data-mnew]').value;
+   if(!isKey(k))mMsg='Pick a month first.';else if(k!==S.cur&&S.months[k])mMsg=mName(k)+' is already saved.';else{if(S.meta.period===mName(S.cur))S.meta.period=mName(k);S.cur=k}break}
+  case 'delmonth':if(delArmed){delMonth();delArmed=false}else delArmed=true;break;
   case 'tab':tab=d.v;window.scrollTo(0,0);break;
   case 'addperson':S.people.push({id:uid(),name:'Tenant '+(S.people.length+1)});break;
   case 'delperson':S.people=S.people.filter(p=>p.id!==d.p);break;
@@ -748,7 +796,7 @@ function sync(){
 }
 ["input","change","click"].forEach(t=>$("fuelApp").addEventListener(t,sync));
 $("goBills").onclick=()=>{window.showApp&&window.showApp("bills")};
-labels();renderVeh("");renderSta("");sync();
+labels();renderVeh("");renderSta("");
 
 })();
 </script>
