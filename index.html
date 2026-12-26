@@ -127,7 +127,8 @@ td:last-child,th:last-child{text-align:right}
 #pmApp .p .rm{margin:0;padding:8px 11px}
 #pmApp .p .pi{width:22px;height:22px;flex:none;padding:0;margin:0;accent-color:var(--accent)}
 #pmApp .p.off .pn,#pmApp .p.off .pr{opacity:.5}
-#pmApp #plist.eq .pt,#pmApp #plist.eq .addr,#pmApp #plist.eq .md,#pmApp #plist.eq .pdur{display:none}
+#pmApp .p .cpmsg{font-size:.85rem;color:var(--mute);align-self:center}
+#pmApp #plist.eq .cp,#pmApp #plist.eq .pa,#pmApp #plist.eq .cpmsg,#pmApp #plist.eq .pt,#pmApp #plist.eq .addr,#pmApp #plist.eq .md,#pmApp #plist.eq .pdur{display:none}
 #pmApp .tot{display:flex;justify-content:space-between;gap:12px;margin-top:14px;padding:12px 14px;background:var(--hi);border-radius:8px;font-weight:650;font-variant-numeric:tabular-nums}
 #pmApp .cols{display:flex;gap:8px;font-family:system-ui,sans-serif;font-size:.8rem;color:var(--muted);margin-bottom:6px}
 #pmApp .note{margin-top:14px;font-size:.85rem;color:var(--muted);font-family:system-ui,sans-serif}
@@ -142,6 +143,21 @@ td:last-child,th:last-child{text-align:right}
 #pmApp .pt label,#pmApp .mdg label{min-width:0}
 #pmApp .pt input,#pmApp .mdg input{min-width:0;width:100%;max-width:100%}
 #pmApp .md{flex:1 1 100%}
+#pmApp .cal{margin:8px 0}
+#pmApp .calh{display:flex;align-items:center;justify-content:space-between}
+#pmApp .calh button,#pmApp .calf button{margin:0;padding:6px 14px}
+#pmApp .calg{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px;margin-top:8px}
+#pmApp .calg .dow{text-align:center;font-size:.75rem;color:var(--mute)}
+#pmApp .cal-d{margin:0;padding:0;min-height:40px;border-radius:8px;position:relative}
+#pmApp .cal-d.on{background:var(--accent);color:var(--on);border-color:var(--accent);font-weight:700}
+#pmApp .cal-d.used::after{content:"";position:absolute;bottom:4px;left:50%;width:5px;height:5px;margin-left:-2.5px;border-radius:50%;background:var(--accent)}
+#pmApp .cal-d.on.used::after{background:var(--on)}
+#pmApp .calf{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-top:8px;font-size:.85rem;color:var(--mute)}
+#pmApp .mdp{display:grid;grid-template-columns:minmax(0,1fr);gap:10px;margin:8px 0;padding-bottom:10px;border-bottom:1px solid var(--line)}
+#pmApp .mdp label{display:block}
+#pmApp .mdp select,#pmApp .mdp input{display:block;width:100%;min-height:40px;font-size:1rem}
+#pmApp .mdb{display:flex;gap:8px;flex-wrap:wrap}
+#pmApp .mdb button{margin-top:0}
 #pmApp .md summary{cursor:pointer;color:var(--accent);font-weight:600;font-size:.9rem;font-family:system-ui,sans-serif}
 #pmApp .mdg{display:grid;grid-template-columns:minmax(0,1fr);gap:10px;margin:8px 0}
 #pmApp .mdg label{font-size:.8rem;margin:0}
@@ -1040,10 +1056,38 @@ labels();renderVeh("");renderSta("");renderPeople();renderLog();sync();
   function rmin(r){ if(!r.s||!r.e) return 0; var d=(new Date(r.e)-new Date(r.s))/60000; return isFinite(d)&&d>0?d:0; }
   function pmin(p){ return p.r.reduce(function(t,r){return t+rmin(r)},0); }
   function fmtT(m){ m=Math.round(m); var d=Math.floor(m/1440),h=Math.floor(m%1440/60),n=m%60,o=[]; if(d)o.push(d+"d"); if(h)o.push(h+"h"); if(n||!m)o.push(n+"m"); return o.join(" "); }
+  /* Saved times: a start and end time of day, kept on this device with no dates attached */
+  var presets = [];
+  try{ presets = JSON.parse(localStorage.getItem("pm-times")||"[]"); if(!Array.isArray(presets)) presets = []; }catch(err){ presets = []; }
+  function savePresets(){ try{ localStorage.setItem("pm-times", JSON.stringify(presets)); return true; }catch(err){ return false; } }
+  function presetOpts(sel){
+    return '<option value="">Choose saved times…</option>'+presets.map(function(t){
+      return '<option value="'+esc(t.id)+'"'+(t.id===sel?' selected':'')+'>'+esc(t.name)+'</option>'}).join("");
+  }
+  function refreshPresets(){
+    document.querySelectorAll("#plist .md-pre").forEach(function(sel){ var v = sel.value; sel.innerHTML = presetOpts(v); });
+  }
+  /* Calendar for picking individual days (gaps allowed) */
+  function calHtml(p){
+    var c = p.cal || (p.cal = {y:new Date().getFullYear(), m:new Date().getMonth(), sel:{}});
+    var first = new Date(c.y,c.m,1), lead = first.getDay(), dim = new Date(c.y,c.m+1,0).getDate(), used = dayMins(p), n = Object.keys(c.sel).length;
+    var h = '<div class="calh"><button class="cal-prev" type="button" aria-label="Previous month">‹</button><b>'+first.toLocaleDateString("en-US",{month:"long",year:"numeric"})+'</b><button class="cal-next" type="button" aria-label="Next month">›</button></div><div class="calg">';
+    ["S","M","T","W","T","F","S"].forEach(function(d){ h += '<span class="dow">'+d+'</span>'; });
+    for(var i=0;i<lead;i++) h += '<span></span>';
+    for(var d=1; d<=dim; d++){
+      var dt = new Date(c.y,c.m,d), k = ymdL(dt), on = !!c.sel[k], u = !!used[k];
+      h += '<button type="button" class="cal-d'+(on?' on':'')+(u?' used':'')+'" data-d="'+k+'" aria-pressed="'+on+'" aria-label="'+dt.toLocaleDateString("en-US",{weekday:"long",month:"long",day:"numeric"})+(u?', already has times':'')+'">'+d+'</button>';
+    }
+    return h+'</div><div class="calf"><span>'+n+(n===1?' day':' days')+' selected · a dot marks days that already have times</span><button class="cal-clear" type="button">Clear</button></div>';
+  }
+  function redrawCal(i){ var el = document.querySelector('#plist .p[data-i="'+i+'"] .cal'); if(el) el.innerHTML = calHtml(people[i]); }
   function mdHtml(p){
     var lr = null; p.r.forEach(function(r){ if(r.s&&r.e) lr=r; });
-    return '<details class="md"><summary>Same times on several days</summary><div class="mdg">'+
-      '<label>First day<input class="md-from" type="date"></label><label>Last day<input class="md-to" type="date"></label>'+
+    return '<details class="md"><summary>Same times on chosen days</summary>'+
+      '<div class="mdp"><label>Saved times<select class="md-pre">'+presetOpts("")+'</select></label>'+
+      '<label>Name<input class="md-pname" type="text" placeholder="e.g. Day shift"></label>'+
+      '<div class="mdb"><button class="md-save" type="button">Save these times</button><button class="md-del" type="button">Delete saved</button></div></div>'+
+      '<div class="cal">'+calHtml(p)+'</div><div class="mdg">'+
       '<label>Start time<input class="md-ts" type="time" value="'+(lr?lr.s.slice(11,16):"")+'"></label>'+
       '<label>End time<input class="md-te" type="time" value="'+(lr?lr.e.slice(11,16):"")+'"></label></div>'+
       '<button class="md-go" type="button">Add these days</button> <span class="mdmsg"></span></details>';
@@ -1055,7 +1099,7 @@ labels();renderVeh("");renderSta("");renderPeople();renderLog();sync();
         p.r.map(function(r,j){return '<div class="pt" data-j="'+j+'"><label>Start<input class="ps" type="datetime-local" value="'+esc(r.s)+'"></label>'+
           '<label>End<input class="pe" type="datetime-local" value="'+esc(r.e)+'"></label>'+
           (p.r.length>1?'<button class="rg-rm" type="button" aria-label="Remove dates">×</button>':'')+'</div>'}).join("")+
-        '<button class="addr" type="button">Add days</button>'+mdHtml(p)+'<div class="pdur" id="pd'+i+'"></div></div>';
+        '<button class="addr" type="button">Add days</button><button class="cp" type="button">Copy times</button><button class="pa" type="button">Paste times</button><span class="cpmsg" aria-live="polite"></span>'+mdHtml(p)+'<div class="pdur" id="pd'+i+'"></div></div>';
     }).join("");
     updatePeople();
   }
@@ -1082,6 +1126,12 @@ labels();renderVeh("");renderSta("");renderPeople();renderLog();sync();
     $("tdays").textContent = eq ? sel+(sel===1?" person":" people")+" selected" : fmtT(sum)+" total time";
     $("tamt").textContent = money(tot,2);
   }
+  $("plist").addEventListener("change", function(e){
+    if(!e.target.classList.contains("md-pre")) return;
+    var t = presets.filter(function(x){return x.id===e.target.value})[0]; if(!t) return;
+    var bx = e.target.closest(".md"); bx.querySelector(".md-ts").value = t.ts; bx.querySelector(".md-te").value = t.te;
+    bx.querySelector(".mdmsg").textContent = "";
+  });
   $("plist").addEventListener("input", function(e){
     var row = e.target.closest(".p"); if(!row) return;
     var i = +row.getAttribute("data-i"), c = e.target.classList, pt = e.target.closest(".pt"), j = pt ? +pt.getAttribute("data-j") : 0;
@@ -1091,17 +1141,89 @@ labels();renderVeh("");renderSta("");renderPeople();renderLog();sync();
     if(c.contains("pe")) people[i].r[j].e = e.target.value;
     updatePeople();
   });
+  /* Copy and paste times between people. Also written to the system clipboard as text lines. */
+  var clip = null;
+  function say(i, t){ var el = document.querySelector('#plist .p[data-i="'+i+'"] .cpmsg'); if(el) el.textContent = t; }
+  function fmtLine(r){ return r.s.replace("T"," ")+" to "+r.e.replace("T"," "); }
+  function parseTimes(text){
+    var re = /(\d{4}-\d{2}-\d{2})[T ](\d{2}:\d{2})\s*(?:-|–|—|→|to)\s*(\d{4}-\d{2}-\d{2})[T ](\d{2}:\d{2})/g, m, out = [];
+    while((m = re.exec(text||""))) out.push({s:m[1]+"T"+m[2], e:m[3]+"T"+m[4]});
+    return out;
+  }
+  function copyTimes(i){
+    var rs = people[i].r.filter(function(r){return r.s&&r.e}).map(function(r){return {s:r.s,e:r.e}});
+    if(!rs.length){ say(i,"Nothing to copy yet."); return; }
+    clip = rs;
+    var txt = rs.map(fmtLine).join("\n"), n = rs.length+(rs.length===1?" time":" times");
+    try{
+      if(navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(txt).then(function(){say(i,"Copied "+n+".")}, function(){say(i,"Copied "+n+" (inside this page).")});
+      else say(i,"Copied "+n+" (inside this page).");
+    }catch(err){ say(i,"Copied "+n+" (inside this page)."); }
+  }
+  function applyPaste(i, rs){
+    var have = people[i].r.filter(function(r){return r.s||r.e}), seen = {};
+    have.forEach(function(r){ seen[r.s+"|"+r.e] = 1; });
+    var added = rs.filter(function(r){ var k = r.s+"|"+r.e; if(seen[k]) return false; seen[k] = 1; return true; });
+    people[i].r = have.concat(added.map(function(r){return {s:r.s,e:r.e}}));
+    if(!people[i].r.length) people[i].r = [{s:"",e:""}];
+    buildPeople();
+    say(i, added.length ? "Pasted "+added.length+(added.length===1?" time.":" times.") : "Those times are already here.");
+  }
+  function pasteTimes(i){
+    function fallback(){ if(clip && clip.length) applyPaste(i, clip); else say(i,"Copy times first, or copy lines like 2026-12-22 08:00 to 2026-12-22 10:00."); }
+    try{
+      if(navigator.clipboard && navigator.clipboard.readText){
+        navigator.clipboard.readText().then(function(t){ var rs = parseTimes(t); if(rs.length) applyPaste(i, rs); else fallback(); }, fallback);
+        return;
+      }
+    }catch(err){}
+    fallback();
+  }
   $("plist").addEventListener("click", function(e){
     var c = e.target.classList, row = e.target.closest(".p"); if(!row) return;
     var i = +row.getAttribute("data-i");
     if(c.contains("rm")){ people.splice(i,1); buildPeople(); }
+    else if(c.contains("md-save")){
+      var bx = e.target.closest(".md"), ts = bx.querySelector(".md-ts").value, te = bx.querySelector(".md-te").value, ms = bx.querySelector(".mdmsg");
+      if(!ts||!te){ ms.textContent = "Fill in the start and end time first."; return; }
+      var nm = bx.querySelector(".md-pname").value.trim() || (ts+" – "+te), ex = presets.filter(function(t){return t.ts===ts&&t.te===te})[0], id;
+      if(ex){ ex.name = nm; id = ex.id; } else { id = "t"+Date.now().toString(36)+Math.random().toString(36).slice(2,5); presets.push({id:id,name:nm,ts:ts,te:te}); }
+      refreshPresets(); bx.querySelector(".md-pre").value = id; bx.querySelector(".md-pname").value = "";
+      ms.textContent = savePresets() ? "Saved “"+nm+"”." : "Saved for now, but this device won’t keep it.";
+    }
+    else if(c.contains("md-del")){
+      var bd = e.target.closest(".md"), sel = bd.querySelector(".md-pre"), msg = bd.querySelector(".mdmsg");
+      if(!sel.value){ msg.textContent = "Choose saved times to delete."; return; }
+      presets = presets.filter(function(t){return t.id!==sel.value}); savePresets(); refreshPresets(); msg.textContent = "Deleted.";
+    }
+    else if(c.contains("cal-d")){
+      var cal = people[i].cal, k = e.target.getAttribute("data-d");
+      if(e.shiftKey && cal.anchor){
+        var a1 = cal.anchor < k ? cal.anchor : k, b1 = cal.anchor < k ? k : cal.anchor, dd = new Date(a1+"T00:00"), end = new Date(b1+"T00:00");
+        for(var g=0; dd<=end && g<400; g++){ cal.sel[ymdL(dd)] = 1; dd.setDate(dd.getDate()+1); }
+      } else if(cal.sel[k]) delete cal.sel[k]; else cal.sel[k] = 1;
+      cal.anchor = k; redrawCal(i);
+    }
+    else if(c.contains("cal-prev")||c.contains("cal-next")){
+      var cl = people[i].cal, dm = c.contains("cal-next") ? 1 : -1, nd = new Date(cl.y, cl.m+dm, 1); cl.y = nd.getFullYear(); cl.m = nd.getMonth(); redrawCal(i);
+    }
+    else if(c.contains("cal-clear")){ people[i].cal.sel = {}; people[i].cal.anchor = null; redrawCal(i); }
     else if(c.contains("md-go")){
       var box = e.target.closest(".md"), q = function(k){return box.querySelector(".md-"+k).value};
-      var gen = window.genDays(q("from"),q("to"),q("ts"),q("te"));
-      if(!gen.length){ box.querySelector(".mdmsg").textContent="Fill in all four fields."; return; }
-      people[i].r = people[i].r.filter(function(r){return r.s||r.e}).concat(gen); buildPeople();
+      var days = Object.keys(people[i].cal.sel).sort(), ts2 = q("ts"), te2 = q("te");
+      if(!days.length){ box.querySelector(".mdmsg").textContent = "Tap the days on the calendar first."; return; }
+      if(!ts2||!te2){ box.querySelector(".mdmsg").textContent = "Fill in the start and end time."; return; }
+      var over = te2 <= ts2, gen = days.map(function(k){
+        var d2 = new Date(k+"T00:00"); if(over) d2.setDate(d2.getDate()+1);
+        return {s:k+"T"+ts2, e:ymdL(d2)+"T"+te2};
+      });
+      people[i].r = people[i].r.filter(function(r){return r.s||r.e}).concat(gen);
+      people[i].cal.sel = {}; people[i].cal.anchor = null; buildPeople();
+      say(i, "Added "+gen.length+(gen.length===1?" day.":" days."));
     }
     else if(c.contains("addr")){ people[i].r.push({s:"",e:""}); buildPeople(); }
+    else if(c.contains("cp")){ copyTimes(i); }
+    else if(c.contains("pa")){ pasteTimes(i); }
     else if(c.contains("rg-rm")){ people[i].r.splice(+e.target.closest(".pt").getAttribute("data-j"),1); buildPeople(); }
   });
   $("add").addEventListener("click", function(){
