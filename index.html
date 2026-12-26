@@ -125,6 +125,9 @@ td:last-child,th:last-child{text-align:right}
 #pmApp .p .pd{flex:1 1 70px;font-size:1rem}
 #pmApp .p .pr{flex:1 1 90px;text-align:right;font-weight:600;font-variant-numeric:tabular-nums}
 #pmApp .p .rm{margin:0;padding:8px 11px}
+#pmApp .p .pi{width:22px;height:22px;flex:none;padding:0;margin:0;accent-color:var(--accent)}
+#pmApp .p.off .pn,#pmApp .p.off .pr{opacity:.5}
+#pmApp #plist.eq .pt,#pmApp #plist.eq .addr,#pmApp #plist.eq .md,#pmApp #plist.eq .pdur{display:none}
 #pmApp .tot{display:flex;justify-content:space-between;gap:12px;margin-top:14px;padding:12px 14px;background:var(--hi);border-radius:8px;font-weight:650;font-variant-numeric:tabular-nums}
 #pmApp .cols{display:flex;gap:8px;font-family:system-ui,sans-serif;font-size:.8rem;color:var(--muted);margin-bottom:6px}
 #pmApp .note{margin-top:14px;font-size:.85rem;color:var(--muted);font-family:system-ui,sans-serif}
@@ -204,6 +207,12 @@ td:last-child,th:last-child{text-align:right}
   <label class="chk" for="auto"><input type="checkbox" id="auto" checked> Send fuel cost to the statements</label>
   <p id="autoMsg" aria-live="polite"></p>
   <button class="fbtn" id="goBills" type="button">View statements</button>
+</div>
+
+<div class="fcard" id="fsplit">
+  <label style="margin-top:0">Split the fuel cost between</label>
+  <div id="fpeople"></div>
+  <p class="fempty" style="margin-top:10px;font-size:.85rem">Only checked people share the cost, equally.</p>
 </div>
 
 <div class="fcard">
@@ -336,6 +345,7 @@ td:last-child,th:last-child{text-align:right}
       <select id="mode">
         <option value="rate">Each person pays the daily rate for their days</option>
         <option value="split">Split the amount by each person’s days</option>
+        <option value="equal">Divide the amount equally between selected people</option>
       </select>
     </div>
     <div class="hint" id="phint"></div>
@@ -345,7 +355,7 @@ td:last-child,th:last-child{text-align:right}
   </div>
 
   <div class="card" style="margin-top:18px"><h2>Send to bill splitter</h2>
-    <div class="hint">Adds this amount as one bill, split by each person's start and end times down to the minute. People are matched by name; new names are added.</div>
+    <div class="hint">Adds this amount as one bill, split by each person's start and end times down to the minute. People are matched by name; new names are added. Only checked people are sent. With “Divide equally”, the amount is split evenly between them instead.</div>
     <button id="sendBill" type="button" style="margin-top:0">Send to bill splitter</button>
     <div class="note" id="sendMsg" aria-live="polite"></div></div>
 
@@ -609,19 +619,24 @@ function copy(text,btn){
 window.pmToBill=function(d){
  let b=S.bills.find(x=>x.pm);
  if(!b){b={id:uid(),name:'Per-minute bill',amount:'',mode:'time',tm:'split',pd:30,a:{},pm:true};S.bills.push(b)}
- b.mode='time';b.tm=d.tm;b.pd=+d.pd.toFixed(6);b.amount=(Math.round(d.amount*100)/100).toFixed(2);b.a={};b.ps=b.pe='';
+ const eq=d.tm==='equal';
+ b.mode=eq?'equal':'time';b.tm=eq?'split':d.tm;b.pd=+d.pd.toFixed(6);b.amount=(Math.round(d.amount*100)/100).toFixed(2);b.a={};b.ps=b.pe='';
+ if(eq)S.people.forEach(p=>b.a[p.id]=false);
  d.people.forEach(x=>{let p=S.people.find(q=>q.name.trim().toLowerCase()===x.name.toLowerCase());
   if(!p){p={id:uid(),name:x.name};S.people.push(p)}
-  b.a[p.id]={r:x.r.map(r=>({s:r.s,e:r.e}))}});
+  b.a[p.id]=eq?true:{r:x.r.map(r=>({s:r.s,e:r.e}))}});
  save();render();
 };
 window.refreshStmts=()=>{$('#view').innerHTML=monthBar()+vStmts()};
 window.openBills=()=>{tab='bills';render();window.scrollTo(0,0)};
+window.fuelPeople=()=>S.people.map(p=>({id:p.id,name:pname(p),on:!(S.fuelOff&&S.fuelOff[p.id])}));
+window.fuelSelect=(id,on)=>{S.fuelOff=S.fuelOff||{};if(on)delete S.fuelOff[id];else S.fuelOff[id]=true;
+ const b=S.bills.find(x=>x.fuel);if(b){b.a=b.a||{};if(on)delete b.a[id];else b.a[id]=false}save();render()};
 window.fuelToBill=function(on,c){
  let b=S.bills.find(x=>x.fuel),ch=false;
  if(!on){if(b){S.bills=S.bills.filter(x=>x!==b);ch=true}}
  else{const amt=c===null?'':(Math.round(c*100)/100).toFixed(2);
-  if(!b&&c!==null){S.bills.push({id:uid(),name:'Fuel',amount:amt,mode:'equal',a:{},fuel:true});ch=true}
+  if(!b&&c!==null){const a={};Object.keys(S.fuelOff||{}).forEach(k=>{if(S.fuelOff[k])a[k]=false});S.bills.push({id:uid(),name:'Fuel',amount:amt,mode:'equal',a,fuel:true});ch=true}
   else if(b&&c!==null&&b.amount!==amt){b.amount=amt;ch=true}}
  if(ch){save();render()}
 };
@@ -642,7 +657,7 @@ V.addEventListener('input',e=>{
 });
 V.addEventListener('change',e=>{
  const t=e.target,d=t.dataset;
- if(d.f==='balloc'&&t.type==='checkbox'){bill(d.b).a[d.p]=t.checked;save();render()}
+ if(d.f==='balloc'&&t.type==='checkbox'){bill(d.b).a[d.p]=t.checked;if(bill(d.b).fuel){S.fuelOff=S.fuelOff||{};if(t.checked)delete S.fuelOff[d.p];else S.fuelOff[d.p]=true}save();render()}
  else if(d.f==='ppay'){save();render()}
  else if(d.f==='btm'){bill(d.b).tm=t.value;save();render()}
  else if(d.f==='bper'){save();render()}
@@ -816,11 +831,23 @@ function sync(){
   if(!window.fuelToBill)return;
   const c=auto.checked?costNow():null;
   window.fuelToBill(auto.checked,c);
-  $("autoMsg").textContent=!auto.checked?"":c===null?"Enter distance, mileage and price to add a fuel bill.":"Added "+money(c)+" as a Fuel bill, split equally. Change the split in the Calculator tab.";
+  const n=window.fuelPeople?window.fuelPeople().filter(x=>x.on).length:0;
+  $("fsplit").classList.toggle("hidden",!auto.checked);
+  $("autoMsg").textContent=!auto.checked?"":c===null?"Enter distance, mileage and price to add a fuel bill.":n===0?"Select at least one person to split the fuel cost.":"Added "+money(c)+" as a Fuel bill, split equally between "+n+(n===1?" person":" people")+" ("+money(c/n)+" each). Change the split in the Calculator tab.";
 }
+function renderPeople(){
+  const box=$("fpeople");if(!box||!window.fuelPeople)return;
+  const list=window.fuelPeople();box.innerHTML="";
+  list.forEach(p=>{const l=document.createElement("label");l.className="chk";l.style.margin="8px 0 0";
+    const i=document.createElement("input");i.type="checkbox";i.checked=p.on;i.dataset.pid=p.id;
+    l.appendChild(i);l.appendChild(document.createTextNode(p.name));box.appendChild(l)});
+  if(!list.length)box.textContent="Add people in the Calculator tab first.";
+}
+window.refreshFuelPeople=()=>{renderPeople();sync()};
+$("fpeople").addEventListener("change",e=>{const i=e.target;if(i.dataset&&i.dataset.pid){window.fuelSelect(i.dataset.pid,i.checked);sync()}});
 ["input","change","click"].forEach(t=>$("fuelApp").addEventListener(t,sync));
 $("goBills").onclick=()=>{window.showApp&&window.showApp("bills")};
-labels();renderVeh("");renderSta("");
+labels();renderVeh("");renderSta("");renderPeople();sync();
 
 })();
 </script>
@@ -907,7 +934,7 @@ labels();renderVeh("");renderSta("");
   }
   function buildPeople(){
     $("plist").innerHTML = people.map(function(p,i){
-      return '<div class="p" data-i="'+i+'"><input class="pn" type="text" aria-label="Name" value="'+esc(p.name)+'">'+
+      return '<div class="p" data-i="'+i+'"><input class="pi" type="checkbox" aria-label="Include in split"'+(p.inc===false?'':' checked')+'><input class="pn" type="text" aria-label="Name" value="'+esc(p.name)+'">'+
         '<span class="pr" id="pr'+i+'"></span><button class="rm" type="button" aria-label="Remove person">×</button>'+
         p.r.map(function(r,j){return '<div class="pt" data-j="'+j+'"><label>Start<input class="ps" type="datetime-local" value="'+esc(r.s)+'"></label>'+
           '<label>End<input class="pe" type="datetime-local" value="'+esc(r.e)+'"></label>'+
@@ -917,26 +944,32 @@ labels();renderVeh("");renderSta("");
     updatePeople();
   }
   function updatePeople(){
-    var split = $("mode").value === "split";
+    var mode = $("mode").value, split = mode === "split", eq = mode === "equal";
+    $("plist").classList.toggle("eq", eq);
     var rate = last.calMins>0 ? last.a/last.calMins : 0;
-    var sum = 0, tot = 0;
-    people.forEach(function(p){ sum += pmin(p); });
+    var sum = 0, tot = 0, sel = 0;
+    people.forEach(function(p){ if(p.inc!==false){ sel++; sum += pmin(p); } });
     people.forEach(function(p,i){
-      var m = pmin(p), v = split ? (sum>0 ? last.a*m/sum : 0) : rate*m;
+      var on = p.inc!==false, m = pmin(p);
+      var v = !on ? 0 : eq ? (sel ? last.a/sel : 0) : split ? (sum>0 ? last.a*m/sum : 0) : rate*m;
       tot += v;
-      var el = $("pr"+i); if(el) el.textContent = money(v,2);
+      var el = $("pr"+i); if(el) el.textContent = on ? money(v,2) : "Not included";
       var du = $("pd"+i); if(du) du.textContent = (p.r.some(function(r){return r.s&&r.e&&rmin(r)===0})) ? "End must be after start." : (m ? fmtT(m) : "");
+      var row = document.querySelector('#plist .p[data-i="'+i+'"]'); if(row) row.classList.toggle("off", !on);
     });
-    $("phint").textContent = split
-      ? "Each person pays a share of "+money(last.a,2)+" based on their time, counted to the minute."
+    $("phint").textContent = eq
+      ? (sel ? "Divides "+money(last.a,2)+" equally between "+sel+(sel===1?" selected person":" selected people")+" ("+money(last.a/sel,2)+" each). Uncheck anyone who should not share it." : "Check at least one person to share the amount.")
+      : split
+      ? "Each checked person pays a share of "+money(last.a,2)+" based on their time, counted to the minute."
       : "Rate: "+money(rate,6)+" per minute for the period above, charged for each minute between start and end.";
-    $("tdays").textContent = fmtT(sum)+" total time";
+    $("tdays").textContent = eq ? sel+(sel===1?" person":" people")+" selected" : fmtT(sum)+" total time";
     $("tamt").textContent = money(tot,2);
   }
   $("plist").addEventListener("input", function(e){
     var row = e.target.closest(".p"); if(!row) return;
     var i = +row.getAttribute("data-i"), c = e.target.classList, pt = e.target.closest(".pt"), j = pt ? +pt.getAttribute("data-j") : 0;
     if(c.contains("pn")) people[i].name = e.target.value;
+    if(c.contains("pi")) people[i].inc = e.target.checked;
     if(c.contains("ps")) people[i].r[j].s = e.target.value;
     if(c.contains("pe")) people[i].r[j].e = e.target.value;
     updatePeople();
@@ -976,11 +1009,11 @@ labels();renderVeh("");renderSta("");
 
   $("sendBill").addEventListener("click", function(){
     if(!window.pmToBill) return;
-    var split = $("mode").value === "split";
-    var ppl = people.map(function(p){return {name:(p.name||"").trim()||"Person", r:p.r}});
-    if(last.a<=0 || !ppl.length){ $("sendMsg").textContent="Enter an amount and at least one person."; return; }
+    var mode = $("mode").value, split = mode === "split", eq = mode === "equal";
+    var ppl = people.filter(function(p){return p.inc!==false}).map(function(p){return {name:(p.name||"").trim()||"Person", r:p.r}});
+    if(last.a<=0 || !ppl.length){ $("sendMsg").textContent="Enter an amount and check at least one person."; return; }
     $("sendMsg").textContent="";
-    window.pmToBill({amount:last.a, tm:split?"split":"period", pd:last.calMins/1440, people:ppl});
+    window.pmToBill({amount:last.a, tm:eq?"equal":split?"split":"period", pd:last.calMins/1440, people:ppl});
     window.showApp && window.showApp("calc"); window.openBills && window.openBills();
   });
   buildPeople();
@@ -991,7 +1024,7 @@ labels();renderVeh("");renderSta("");
 <script>
 (function(){
 const MAP={bills:'billsApp',calc:'calcApp',fuel:'fuelApp',pm:'pmApp'};
-function show(a){if(a==='bills'&&window.refreshStmts)window.refreshStmts();Object.keys(MAP).forEach(k=>document.getElementById(MAP[k]).classList.toggle('hidden',k!==a));
+function show(a){if(a==='bills'&&window.refreshStmts)window.refreshStmts();if(a==='fuel'&&window.refreshFuelPeople)window.refreshFuelPeople();Object.keys(MAP).forEach(k=>document.getElementById(MAP[k]).classList.toggle('hidden',k!==a));
  document.querySelectorAll('.apps button').forEach(b=>b.setAttribute('aria-selected',b.dataset.app===a));try{localStorage.setItem('app-sel',a)}catch(e){}}
 document.querySelector('.apps').addEventListener('click',e=>{const b=e.target.closest('button');if(b)show(b.dataset.app)});
 let a='bills';try{a=localStorage.getItem('app-sel')||'bills'}catch(e){}
