@@ -314,10 +314,14 @@ td:last-child,th:last-child{text-align:right}
     <input id="rname" type="text" maxlength="40" placeholder="e.g. Home to work">
     <label for="rdist"><span class="rl">Trip distance (miles)</span></label>
     <input id="rdist" type="number" inputmode="decimal" min="0" step="any" placeholder="0">
+    <label for="rtime">Usual time (optional)</label>
+    <input id="rtime" type="time">
+    <p class="fempty" id="rsum" style="font-size:.85rem;margin-top:10px"></p>
     <button class="fbtn" id="rsave" type="button">Save trip</button>
   </details>
+  <p class="fempty" id="rinfo" style="font-size:.85rem;margin-top:10px"></p>
   <p id="rmsg" style="color:var(--warn);font-size:.9rem;margin:8px 0 0" aria-live="polite"></p>
-  <p class="fempty" style="font-size:.85rem;margin-top:8px">Pick a saved trip to fill in the distance, or choose one for any day below to price it.</p>
+  <p class="fempty" style="font-size:.85rem;margin-top:8px">A saved trip remembers the distance, vehicle, gas station, trip type, people and usual time. Pick one here to fill them in, or choose one for any day below to price it.</p>
 </div>
 
 <section id="p1" role="tabpanel" aria-labelledby="t1">
@@ -977,38 +981,76 @@ let trips=[];
 try{trips=JSON.parse(localStorage.getItem("fuel-trips")||"[]");if(!Array.isArray(trips))trips=[]}catch(e){trips=[]}
 const persistR=()=>{try{localStorage.setItem("fuel-trips",JSON.stringify(trips));$("rmsg").textContent=""}catch(e){$("rmsg").textContent="Couldn’t save on this device, so trips will be forgotten when you close the page."}};
 const rconv=x=>$("unit").value==="metric"?x*KM_PER_MI:x;
-const rdesc=t=>`${t.n} (${f(rconv(t.mi),1)} ${$("unit").value==="metric"?"km":"mi"})`;
+const unitsKm=()=>$("unit").value==="metric";
+const rdesc=t=>`${t.n} (${f(rconv(t.mi),1)} ${unitsKm()?"km":"mi"}${t.veh?", "+t.veh:""})`;
+/* Everything currently entered that belongs to a trip: distance, vehicle, station, trip type, mileage, price and who shares it */
+function tripInfo(){
+  const m=unitsKm(),two=!$("p2").classList.contains("hidden");
+  const e=num(two?"eff":"fuel"),pr=num(two?"tprice":"price"),vi=$("veh").value,si=$("sta").value;
+  return {mpg:e>0?(m?235.215/e:e):null,price:pr!==null&&pr>=0?(m?pr*GAL:pr):null,
+    veh:vi!==""&&vehicles[+vi]?vehicles[+vi].n:"",sta:si!==""&&stations[+si]?stations[+si].n:"",
+    plan:two,rt:two?+$("rt").value:1,ids:window.fuelPeople().filter(x=>x.on).map(x=>x.id)};
+}
+function tripText(t){
+  const nm={};window.fuelPeople().forEach(p=>nm[p.id]=p.name);
+  const who=(t.ids||[]).map(id=>nm[id]).filter(Boolean),bits=[];
+  if(t.veh)bits.push("Vehicle: "+t.veh);else if(t.mpg)bits.push("Mileage: "+f(unitsKm()?235.215/t.mpg:t.mpg,1)+(unitsKm()?" L/100 km":" MPG"));
+  if(t.sta)bits.push("Station: "+t.sta);else if(t.price!=null)bits.push("Price: $"+f(unitsKm()?t.price/GAL:t.price,unitsKm()?3:2)+(unitsKm()?"/L":"/gal"));
+  if(t.plan)bits.push(t.rt===2?"Round trip":"One way");
+  if(t.time)bits.push("Usual time: "+fmtTime(t.time));
+  if(t.ids)bits.push("People: "+(who.join(", ")||"none"));
+  return bits.join(" · ");
+}
+function updateRsum(){const el=$("rsum");if(!el||!$("rdet").open)return;const t=tripInfo();t.time=$("rtime").value;el.textContent="Will also save: "+(tripText(t)||"nothing else yet")+"."}
 function renderRte(keep){
   const s=$("rte"),cur=keep!==undefined?keep:s.value;
   s.innerHTML="";s.add(new Option("Enter manually",""));
   trips.forEach((t,i)=>s.add(new Option(rdesc(t),String(i))));
   s.value=cur;if(s.value!==cur)s.value="";
   $("rdel").classList.toggle("hidden",s.value==="");
+  $("rinfo").textContent=s.value!==""?tripText(trips[+s.value]):"";
   if(typeof renderCal==="function")renderCal();
 }
 function pickRte(){
   const i=$("rte").value;
   $("rdel").classList.toggle("hidden",i==="");
+  $("rinfo").textContent=i!==""?tripText(trips[+i]):"";
   if(i==="")return;
-  const x=+rconv(trips[+i].mi).toFixed(2);
-  $("dist").value=x;$("tdist").value=x;calc1();calc2();
+  const t=trips[+i],x=+rconv(t.mi).toFixed(2);
+  $("dist").value=x;$("tdist").value=x;
+  if(t.rt)$("rt").value=String(t.rt);
+  if(t.mpg){const vj=t.veh?vehicles.findIndex(v=>v.n===t.veh):-1;
+    if(vj>=0){renderVeh(String(vj));pick()}
+    else{const y=+conv(t.mpg).toFixed(2);$("fuel").value=y;$("eff").value=y;renderVeh("")}}
+  if(t.price!=null){const sj=t.sta?stations.findIndex(v=>v.n===t.sta):-1;
+    if(sj>=0){renderSta(String(sj));pickSta()}
+    else{const y=+sconv(t.price).toFixed(3);$("price").value=y;$("tprice").value=y;renderSta("")}}
+  const here=window.fuelPeople();
+  if(t.ids&&t.ids.some(id=>here.some(p=>p.id===id))){here.forEach(p=>{const want=t.ids.includes(p.id);if(p.on!==want)window.fuelSelect(p.id,want)});renderPeople()}
+  calc1();calc2();
 }
 $("rte").onchange=pickRte;
 $("rdet").addEventListener("toggle",()=>{if($("rdet").open&&!$("rdist").value){
-  const two=!$("p2").classList.contains("hidden"),v=num(two?"tdist":"dist");if(v)$("rdist").value=v}});
+  const two=!$("p2").classList.contains("hidden"),v=num(two?"tdist":"dist");if(v)$("rdist").value=v}updateRsum()});
+["rtime","rdist","rname"].forEach(i=>$(i).addEventListener("input",updateRsum));
 $("rsave").onclick=()=>{
   const n=$("rname").value.trim(),x=num("rdist");
   if(!n||x===null||x<=0){$("rmsg").textContent="Enter a trip name and a distance above zero.";return}
-  const mi=$("unit").value==="metric"?x/KM_PER_MI:x;
-  const j=trips.findIndex(t=>t.n.toLowerCase()===n.toLowerCase());
-  if(j>=0)trips[j]={n,mi};else trips.push({n,mi});
-  persistR();$("rname").value="";$("rdist").value="";
+  const t=Object.assign({n,mi:unitsKm()?x/KM_PER_MI:x,time:$("rtime").value||""},tripInfo());
+  const j=trips.findIndex(v=>v.n.toLowerCase()===n.toLowerCase());
+  if(j>=0)trips[j]=t;else trips.push(t);
+  persistR();$("rname").value="";$("rdist").value="";$("rtime").value="";
   renderRte(String(j>=0?j:trips.length-1));pickRte();
 };
 $("rdel").onclick=()=>{
   const i=$("rte").value;if(i==="")return;
   trips.splice(+i,1);persistR();renderRte("");
 };
+/* A saved trip's own cost: its distance, mileage and price (in miles, gallons and dollars); older saves fall back to what is entered now */
+function tripCost(t){
+  if(t.mpg>0&&t.price!=null)return (t.plan?t.mi*(t.rt||1):t.mi)/t.mpg*t.price;
+  return costForDist(rconv(t.mi));
+}
 /* Cost of a trip of a given distance (display units), using the mileage and price currently entered */
 function costForDist(d){
   const m=$("unit").value==="metric",two=!$("p2").classList.contains("hidden");
@@ -1028,6 +1070,7 @@ function costNow(){
   return (m?t*e/100:t/e)*p;
 }
 function sync(){
+  if(typeof updateRsum==="function")updateRsum();
   try{localStorage.setItem("fuel-auto",auto.checked?"1":"0")}catch(e){}
   if(!window.fuelToBill)return;
   const c=auto.checked?costNow():null;
@@ -1181,11 +1224,13 @@ $("fsel").addEventListener("input",e=>{const d=e.target.dataset;if(!d||!d.day||d
 $("fsel").addEventListener("change",e=>{const d=e.target.dataset;
   if(d&&d.role==="route"){const day=cal.st[d.day],st=day&&day.trips[+d.t];if(!st)return;
     const name=e.target.value,t=trips.find(x=>x.n===name);st.route=name;
-    if(t){const c=costForDist(rconv(t.mi));
+    if(t){const c=tripCost(t);
       if(c===null){$("fmsg").textContent="Enter mileage and price first to price “"+name+"”."}
-      else{const pin=Object.keys(st.amt);let ids=pin.filter(id=>parseFloat(st.amt[id])>0);if(!ids.length)ids=window.fuelPeople().filter(x=>x.on).map(x=>x.id);
-        const am=splitEq(Math.round(c*100),ids);st.total=c.toFixed(2);pin.forEach(id=>{st.amt[id]=am[id]?(am[id]/100).toFixed(2):""});
-        window.fuelPeople().forEach(x=>{if(st.amt[x.id]===undefined)st.amt[x.id]=am[x.id]?(am[x.id]/100).toFixed(2):""});
+      else{const all=window.fuelPeople();let ids=(t.ids||[]).filter(id=>all.some(p=>p.id===id));
+        if(!ids.length){ids=Object.keys(st.amt).filter(id=>parseFloat(st.amt[id])>0);if(!ids.length)ids=all.filter(x=>x.on).map(x=>x.id)}
+        const am=splitEq(Math.round(c*100),ids);st.total=c.toFixed(2);
+        all.forEach(x=>{st.amt[x.id]=am[x.id]?(am[x.id]/100).toFixed(2):""});
+        if(t.time&&!st.time)st.time=t.time;
         $("fmsg").textContent=""}}
     renderCal();return}
   if(!d||d.role!=="date")return;
@@ -1216,6 +1261,10 @@ $("fsave").onclick=()=>{
   const tot=out.reduce((t,x)=>t+Object.keys(x[1]).reduce((a,id)=>a+x[1][id],0),0);
   m.textContent="Saved "+out.length+(out.length===1?" trip":" trips")+" ("+money(tot/100)+").";renderLog();
 };
+function addTenant(){const i=$("fnewp"),np=window.fuelAddPerson(i.value);i.value="";
+  renderPeople();renderCal();renderLog();sync();$("fmsg").textContent="Added "+np.name+". They start with no amounts on saved trips; enter theirs in the boxes."}
+$("faddp").onclick=addTenant;
+$("fnewp").addEventListener("keydown",e=>{if(e.key==="Enter"){e.preventDefault();addTenant()}});
 window.refreshFuelPeople=()=>{renderPeople();renderLog();sync()};
 $("fpeople").addEventListener("change",e=>{const i=e.target;if(i.dataset&&i.dataset.pid){window.fuelSelect(i.dataset.pid,i.checked);sync()}});
 ["input","change","click"].forEach(t=>$("fuelApp").addEventListener(t,sync));
