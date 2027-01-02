@@ -304,6 +304,22 @@ td:last-child,th:last-child{text-align:right}
   <p id="smsg" style="color:var(--warn);font-size:.9rem;margin:8px 0 0" aria-live="polite"></p>
 </div>
 
+<div class="fcard">
+  <label for="rte">Saved trips</label>
+  <select id="rte" style="width:100%"><option value="">Enter manually</option></select>
+  <button class="fbtn sec hidden" id="rdel" type="button">Delete this trip</button>
+  <details id="rdet">
+    <summary>Save a trip</summary>
+    <label for="rname">Trip name</label>
+    <input id="rname" type="text" maxlength="40" placeholder="e.g. Home to work">
+    <label for="rdist"><span class="rl">Trip distance (miles)</span></label>
+    <input id="rdist" type="number" inputmode="decimal" min="0" step="any" placeholder="0">
+    <button class="fbtn" id="rsave" type="button">Save trip</button>
+  </details>
+  <p id="rmsg" style="color:var(--warn);font-size:.9rem;margin:8px 0 0" aria-live="polite"></p>
+  <p class="fempty" style="font-size:.85rem;margin-top:8px">Pick a saved trip to fill in the distance, or choose one for any day below to price it.</p>
+</div>
+
 <section id="p1" role="tabpanel" aria-labelledby="t1">
   <div class="fcard">
     <label for="ostart">Odometer start</label>
@@ -743,12 +759,13 @@ window.fuelLogSet=(id,dollars)=>{const e=FL().find(x=>x.id===id);if(!e)return;co
  e.amts=splitEq(c,ids);e.c=c;syncFuelBill(false);save();render()};
 window.fuelLogSetPerson=(id,pid,dollars)=>{const e=FL().find(x=>x.id===id);if(!e)return;const am={...entryAmts(e)},c=Math.max(0,Math.round(dollars*100));
  if(c>0)am[pid]=c;else delete am[pid];e.amts=am;e.c=sumC(am);e.ids=Object.keys(am);syncFuelBill(false);save();render()};
-window.fuelLogList=()=>FL().slice().sort(byDay).map(e=>{const am=entryAmts(e);return {id:e.id,day:e.day,time:e.time||'',label:dLabel(e.day),cents:sumC(am),amts:am,names:S.people.filter(p=>am[p.id]>0).map(pname)}});
+window.fuelLogList=()=>FL().slice().sort(byDay).map(e=>{const am=entryAmts(e);return {id:e.id,day:e.day,time:e.time||'',route:e.route||'',label:dLabel(e.day),cents:sumC(am),amts:am,names:S.people.filter(p=>am[p.id]>0).map(pname)}});
 window.fuelMonthly=()=>{const f=fuelTotals();return {added:!!S.bills.find(b=>b.fuelMonthly),rows:S.people.filter(p=>f.t[p.id]>0).map(p=>({name:pname(p),cents:f.t[p.id],trips:f.cnt[p.id]}))}};
+window.fuelLogSetDay=(id,day)=>{const e=FL().find(x=>x.id===id);if(!e||!/^\d{4}-\d{2}-\d{2}$/.test(day))return;e.day=day;syncFuelBill(false);save();render()};
 window.fuelLogSetTime=(id,time)=>{const e=FL().find(x=>x.id===id);if(!e)return;e.time=time||'';save();render()};
-window.logFuel=(day,cost,amts,time)=>{const ids=S.people.filter(p=>!(S.fuelOff&&S.fuelOff[p.id])).map(p=>p.id);
+window.logFuel=(day,cost,amts,time,route)=>{const ids=S.people.filter(p=>!(S.fuelOff&&S.fuelOff[p.id])).map(p=>p.id);
  const am=amts||splitEq(Math.round(cost*100),ids);
- FL().push({id:uid(),day,time:time||'',c:sumC(am),ids:Object.keys(am),amts:am});syncFuelBill(false);save();render()};
+ FL().push({id:uid(),day,time:time||'',route:route||'',c:sumC(am),ids:Object.keys(am),amts:am});syncFuelBill(false);save();render()};
 window.fuelLogDel=id=>{S.meta.fuelLog=FL().filter(e=>e.id!==id);syncFuelBill(false);save();render()};
 window.fuelAddToBill=()=>{syncFuelBill(true);save();render()};
 window.fuelRemoveFromBill=()=>{S.bills=S.bills.filter(b=>!b.fuelMonthly);save();render()};
@@ -838,6 +855,7 @@ const KM=1.609344,GAL=3.785411784;
 function labels(){
   const m=$("unit").value==="metric";
   document.querySelectorAll(".dl").forEach(e=>e.textContent=(e.closest("#p2")?"Trip distance":"Distance driven")+(m?" (km)":" (miles)"));
+  document.querySelectorAll(".rl").forEach(e=>e.textContent="Trip distance"+(m?" (km)":" (miles)"));
   document.querySelectorAll(".fl").forEach(e=>e.textContent="Fuel used"+(m?" (liters)":" (gallons)"));
   document.querySelectorAll(".pl").forEach(e=>e.textContent="Price per "+(m?"liter":"gallon"));
   document.querySelectorAll(".el").forEach(e=>e.textContent=m?"Vehicle consumption (L/100 km)":"Vehicle mileage (MPG)");
@@ -872,7 +890,7 @@ function switchTab(n){
     $(t).setAttribute("aria-selected",i===n);$(p).classList.toggle("hidden",i!==n)});
 }
 $("t1").onclick=()=>switchTab(0);$("t2").onclick=()=>switchTab(1);
-$("unit").onchange=()=>{labels();renderVeh();pick();renderSta();pickSta();odo();calc1();calc2()};
+$("unit").onchange=()=>{labels();renderVeh();pick();renderSta();pickSta();renderRte();pickRte();odo();calc1();calc2()};
 ["dist","fuel","price"].forEach(i=>$(i).oninput=calc1);
 ["tdist","eff","tprice"].forEach(i=>$(i).oninput=calc2);
 $("rt").onchange=calc2;
@@ -953,6 +971,53 @@ $("vdel").onclick=()=>{
   vehicles.splice(+i,1);persist();renderVeh("");
 };
 
+/* Saved trips: a name and a distance, kept in miles so they survive switching units */
+const KM_PER_MI=1.609344;
+let trips=[];
+try{trips=JSON.parse(localStorage.getItem("fuel-trips")||"[]");if(!Array.isArray(trips))trips=[]}catch(e){trips=[]}
+const persistR=()=>{try{localStorage.setItem("fuel-trips",JSON.stringify(trips));$("rmsg").textContent=""}catch(e){$("rmsg").textContent="Couldn’t save on this device, so trips will be forgotten when you close the page."}};
+const rconv=x=>$("unit").value==="metric"?x*KM_PER_MI:x;
+const rdesc=t=>`${t.n} (${f(rconv(t.mi),1)} ${$("unit").value==="metric"?"km":"mi"})`;
+function renderRte(keep){
+  const s=$("rte"),cur=keep!==undefined?keep:s.value;
+  s.innerHTML="";s.add(new Option("Enter manually",""));
+  trips.forEach((t,i)=>s.add(new Option(rdesc(t),String(i))));
+  s.value=cur;if(s.value!==cur)s.value="";
+  $("rdel").classList.toggle("hidden",s.value==="");
+  if(typeof renderCal==="function")renderCal();
+}
+function pickRte(){
+  const i=$("rte").value;
+  $("rdel").classList.toggle("hidden",i==="");
+  if(i==="")return;
+  const x=+rconv(trips[+i].mi).toFixed(2);
+  $("dist").value=x;$("tdist").value=x;calc1();calc2();
+}
+$("rte").onchange=pickRte;
+$("rdet").addEventListener("toggle",()=>{if($("rdet").open&&!$("rdist").value){
+  const two=!$("p2").classList.contains("hidden"),v=num(two?"tdist":"dist");if(v)$("rdist").value=v}});
+$("rsave").onclick=()=>{
+  const n=$("rname").value.trim(),x=num("rdist");
+  if(!n||x===null||x<=0){$("rmsg").textContent="Enter a trip name and a distance above zero.";return}
+  const mi=$("unit").value==="metric"?x/KM_PER_MI:x;
+  const j=trips.findIndex(t=>t.n.toLowerCase()===n.toLowerCase());
+  if(j>=0)trips[j]={n,mi};else trips.push({n,mi});
+  persistR();$("rname").value="";$("rdist").value="";
+  renderRte(String(j>=0?j:trips.length-1));pickRte();
+};
+$("rdel").onclick=()=>{
+  const i=$("rte").value;if(i==="")return;
+  trips.splice(+i,1);persistR();renderRte("");
+};
+/* Cost of a trip of a given distance (display units), using the mileage and price currently entered */
+function costForDist(d){
+  const m=$("unit").value==="metric",two=!$("p2").classList.contains("hidden");
+  const e=num(two?"eff":"fuel"),p=num(two?"tprice":"price");
+  if(e===null||p===null||e<=0||p<0||!(d>0))return null;
+  const t=two?d*parseFloat($("rt").value):d;
+  return (m?t*e/100:t/e)*p;
+}
+
 const auto=$("auto");
 try{auto.checked=localStorage.getItem("fuel-auto")!=="0"}catch(e){}
 function costNow(){
@@ -993,6 +1058,8 @@ function newTrip(){const c=costNow(),ppl=window.fuelPeople(),ids=ppl.filter(x=>x
   const am=c===null?{}:splitEq(Math.round(c*100),ids),st={time:"",total:c===null?"":c.toFixed(2),amt:{}};
   ppl.forEach(x=>{st.amt[x.id]=am[x.id]?(am[x.id]/100).toFixed(2):""});return st}
 function newDay(k){return {trips:[newTrip()]}}
+function dateBox(value,attrs,label){const i=document.createElement("input");i.type="date";i.value=value||"";
+  Object.keys(attrs).forEach(k=>i.dataset[k]=attrs[k]);i.setAttribute("aria-label",label);i.style.cssText="width:11rem;flex:none";return i}
 function timeBox(value,attrs,label){const i=document.createElement("input");i.type="time";i.value=value||"";
   Object.keys(attrs).forEach(k=>i.dataset[k]=attrs[k]);i.setAttribute("aria-label",label);i.style.cssText="width:9rem;flex:none";return i}
 const fmtTime=t=>{if(!t)return "";const [h,m]=t.split(":").map(Number);return new Date(2000,0,1,h,m).toLocaleTimeString("en-US",{hour:"numeric",minute:"2-digit"})};
@@ -1040,9 +1107,17 @@ function renderCal(){
       const lab=document.createElement("span");lab.className="twho";lab.textContent="Trip "+(i+1);r1.appendChild(lab);
       if(day.trips.length>1){const rm=document.createElement("button");rm.type="button";rm.className="fbtn sec";rm.style.cssText="width:auto;margin:0;padding:4px 10px";rm.textContent="Remove";rm.dataset.rmtrip=k;rm.dataset.t=i;r1.appendChild(rm)}
       const r2=document.createElement("div");r2.className="trow";r2.style.cssText="border-top:0;justify-content:flex-start";
+      const r0=document.createElement("div");r0.className="trow";r0.style.borderTop="0";
+      const rs=document.createElement("select");rs.dataset.day=k;rs.dataset.t=i;rs.dataset.role="route";rs.setAttribute("aria-label","Saved trip for trip "+(i+1)+" on "+dayName(k));
+      rs.add(new Option("Saved trip (optional)",""));
+      trips.forEach(t=>rs.add(new Option(rdesc(t),t.n)));
+      if(st.route&&!trips.some(t=>t.n===st.route))rs.add(new Option(st.route,st.route));
+      rs.value=st.route||"";r0.appendChild(rs);
+      r2.style.flexWrap="wrap";
+      r2.appendChild(dateBox(k,{day:k,t:i,role:"date"},"Date of trip "+(i+1)+" on "+dayName(k)));
       r2.appendChild(timeBox(st.time,{day:k,t:i,role:"time"},"Time of trip "+(i+1)+" on "+dayName(k)));
       r2.appendChild(dollarBox(st.total,{day:k,t:i,role:"total"},"Total for trip "+(i+1)+" on "+dayName(k)));
-      tb.appendChild(r1);tb.appendChild(r2);tb.appendChild(personGrid(ppl,id=>st.amt[id]||"",{day:k,t:i},dayName(k)+" trip "+(i+1)));blk.appendChild(tb)});
+      tb.appendChild(r1);tb.appendChild(r0);tb.appendChild(r2);tb.appendChild(personGrid(ppl,id=>st.amt[id]||"",{day:k,t:i},dayName(k)+" trip "+(i+1)));blk.appendChild(tb)});
     sel.appendChild(blk)});
   renderDays();
 }
@@ -1051,10 +1126,12 @@ function renderLog(){
   const list=window.fuelLogList(),ppl=window.fuelPeople();box.innerHTML="";let tot=0;
   list.forEach(x=>{tot+=x.cents;const blk=document.createElement("div");blk.className="dblk";
     const r=document.createElement("div");r.className="trow";r.style.borderTop="0";
-    const t=document.createElement("b");t.className="twho";t.textContent=x.label+(x.time?" · "+fmtTime(x.time):"");
+    const t=document.createElement("b");t.className="twho";t.textContent=x.label+(x.time?" · "+fmtTime(x.time):"")+(x.route?" · "+x.route:"");
     const bt=document.createElement("button");bt.type="button";bt.className="fbtn sec";bt.style.cssText="width:auto;margin:0;padding:6px 10px";bt.textContent="Delete";bt.dataset.logdel=x.id;
     r.appendChild(t);r.appendChild(bt);blk.appendChild(r);
     const r2=document.createElement("div");r2.className="trow";r2.style.cssText="border-top:0;justify-content:flex-start";
+    r2.style.flexWrap="wrap";
+    r2.appendChild(dateBox(x.day,{logday:x.id},"Date of trip on "+x.label));
     r2.appendChild(timeBox(x.time,{logtime:x.id},"Time of trip on "+x.label));
     r2.appendChild(dollarBox((x.cents/100).toFixed(2),{logtotal:x.id},"Trip total for "+x.label));blk.appendChild(r2);
     blk.appendChild(personGrid(ppl,id=>x.amts[id]>0?(x.amts[id]/100).toFixed(2):"",{logid:x.id},x.label));box.appendChild(blk)});
@@ -1074,7 +1151,8 @@ function renderLog(){
   $("fadded").textContent=mt.added?"These totals are on the statements and update when you change the log.":"";
 }
 $("flog").addEventListener("change",e=>{const d=e.target.dataset;if(!d)return;const v=parseFloat(e.target.value);
-  if(d.logtime!==undefined){window.fuelLogSetTime(d.logtime,e.target.value)}
+  if(d.logday!==undefined){if(e.target.value)window.fuelLogSetDay(d.logday,e.target.value)}
+  else if(d.logtime!==undefined){window.fuelLogSetTime(d.logtime,e.target.value)}
   else if(d.logtotal){if(isFinite(v)&&v>=0)window.fuelLogSet(d.logtotal,v)}
   else if(d.logid&&d.pid){window.fuelLogSetPerson(d.logid,d.pid,isFinite(v)?v:0)}
   else return;
@@ -1092,6 +1170,7 @@ $("fcal").addEventListener("click",e=>{const b=e.target.closest("button");if(!b)
 $("fsel").addEventListener("input",e=>{const d=e.target.dataset;if(!d||!d.day||d.t===undefined)return;const day=cal.st[d.day],st=day&&day.trips[+d.t];if(!st)return;
   const inputs=[...$("fsel").querySelectorAll('input[data-day="'+d.day+'"][data-t="'+d.t+'"]')],pin=inputs.filter(i=>i.dataset.pid),tin=inputs.find(i=>i.dataset.role==="total");
   if(d.role==="time"){st.time=e.target.value;return}
+  if(d.role==="date")return;
   if(d.role==="total"){st.total=e.target.value;
     let ids=pin.filter(i=>parseFloat(i.value)>0).map(i=>i.dataset.pid);if(!ids.length)ids=window.fuelPeople().filter(x=>x.on).map(x=>x.id);
     const am=splitEq(Math.round((parseFloat(st.total)||0)*100),ids);
@@ -1099,6 +1178,23 @@ $("fsel").addEventListener("input",e=>{const d=e.target.dataset;if(!d||!d.day||d
   else if(d.pid){st.amt[d.pid]=e.target.value;
     const sum=pin.reduce((t,i)=>t+Math.round((parseFloat(i.value)||0)*100),0);st.total=sum?(sum/100).toFixed(2):"";tin.value=st.total}
   renderDays()});
+$("fsel").addEventListener("change",e=>{const d=e.target.dataset;
+  if(d&&d.role==="route"){const day=cal.st[d.day],st=day&&day.trips[+d.t];if(!st)return;
+    const name=e.target.value,t=trips.find(x=>x.n===name);st.route=name;
+    if(t){const c=costForDist(rconv(t.mi));
+      if(c===null){$("fmsg").textContent="Enter mileage and price first to price “"+name+"”."}
+      else{const pin=Object.keys(st.amt);let ids=pin.filter(id=>parseFloat(st.amt[id])>0);if(!ids.length)ids=window.fuelPeople().filter(x=>x.on).map(x=>x.id);
+        const am=splitEq(Math.round(c*100),ids);st.total=c.toFixed(2);pin.forEach(id=>{st.amt[id]=am[id]?(am[id]/100).toFixed(2):""});
+        window.fuelPeople().forEach(x=>{if(st.amt[x.id]===undefined)st.amt[x.id]=am[x.id]?(am[x.id]/100).toFixed(2):""});
+        $("fmsg").textContent=""}}
+    renderCal();return}
+  if(!d||d.role!=="date")return;
+  const nd=e.target.value,day=cal.st[d.day];if(!day)return;
+  if(!nd||nd===d.day){renderCal();return}
+  const st=day.trips.splice(+d.t,1)[0];
+  if(!day.trips.length){delete cal.st[d.day];delete cal.sel[d.day]}
+  cal.sel[nd]=1;(cal.st[nd]=cal.st[nd]||{trips:[]}).trips.push(st);
+  const dt=new Date(nd+"T00:00");cal.y=dt.getFullYear();cal.m=dt.getMonth();cal.anchor=null;renderCal()});
 $("fsel").addEventListener("click",e=>{const b=e.target.closest("button");if(!b)return;
   if(b.dataset.addtrip){cal.st[b.dataset.addtrip].trips.push(newTrip());renderCal()}
   else if(b.dataset.rmtrip){cal.st[b.dataset.rmtrip].trips.splice(+b.dataset.t,1);renderCal()}});
@@ -1114,8 +1210,8 @@ $("fsave").onclick=()=>{
     for(let i=0;i<day.trips.length;i++){const st=day.trips[i],am={};
       Object.keys(st.amt).forEach(id=>{const c=Math.round((parseFloat(st.amt[id])||0)*100);if(c>0)am[id]=c});
       if(!Object.keys(am).length){m.textContent="Enter an amount for at least one person on "+dayName(k)+(day.trips.length>1?" (trip "+(i+1)+")":"")+".";return}
-      out.push([k,am,st.time])}}
-  out.forEach(x=>window.logFuel(x[0],0,x[1],x[2]));
+      out.push([k,am,st.time,st.route||""])}}
+  out.forEach(x=>window.logFuel(x[0],0,x[1],x[2],x[3]));
   cal.sel={};cal.st={};cal.anchor=null;
   const tot=out.reduce((t,x)=>t+Object.keys(x[1]).reduce((a,id)=>a+x[1][id],0),0);
   m.textContent="Saved "+out.length+(out.length===1?" trip":" trips")+" ("+money(tot/100)+").";renderLog();
@@ -1124,7 +1220,7 @@ window.refreshFuelPeople=()=>{renderPeople();renderLog();sync()};
 $("fpeople").addEventListener("change",e=>{const i=e.target;if(i.dataset&&i.dataset.pid){window.fuelSelect(i.dataset.pid,i.checked);sync()}});
 ["input","change","click"].forEach(t=>$("fuelApp").addEventListener(t,sync));
 $("goBills").onclick=()=>{window.showApp&&window.showApp("bills")};
-labels();renderVeh("");renderSta("");renderPeople();renderLog();sync();
+labels();renderVeh("");renderSta("");renderRte("");renderPeople();renderLog();sync();
 
 })();
 </script>
