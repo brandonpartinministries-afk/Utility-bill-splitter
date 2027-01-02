@@ -92,6 +92,25 @@ td:last-child,th:last-child{text-align:right}
 #fuelApp .grid b{display:block;font-size:1.15rem}
 #fuelApp .grid span{font-size:.85rem;color:var(--mute)}
 #fuelApp .fempty{color:var(--mute);margin:0}
+#fuelApp .calh{display:flex;align-items:center;justify-content:space-between}
+#fuelApp .calh button,#fuelApp .calf button{font:inherit;padding:6px 14px;border:1px solid var(--line);border-radius:10px;background:var(--bg);color:var(--ink);cursor:pointer}
+#fuelApp .calg{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px;margin-top:8px}
+#fuelApp .calg .dow{text-align:center;font-size:.75rem;color:var(--mute)}
+#fuelApp .cal-d{font:inherit;min-height:40px;padding:0;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink);cursor:pointer;position:relative}
+#fuelApp .cal-d.on{background:var(--accent);color:var(--on);border-color:var(--accent);font-weight:700}
+#fuelApp .cal-d.used::after{content:"";position:absolute;bottom:4px;left:50%;width:5px;height:5px;margin-left:-2.5px;border-radius:50%;background:var(--accent)}
+#fuelApp .cal-d.on.used::after{background:var(--on)}
+#fuelApp .calf{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-top:8px;font-size:.85rem;color:var(--mute)}
+#fuelApp .trow{display:flex;align-items:center;justify-content:space-between;gap:10px;border-top:1px solid var(--line);padding:8px 0}
+#fuelApp .trow .twho{flex:1;min-width:0;font-size:.9rem}
+#fuelApp .trow .twho small{display:block;color:var(--mute)}
+#fuelApp .tamt{display:flex;align-items:center;gap:4px;flex:none}
+#fuelApp .tamt input{width:7rem;padding:8px 10px;text-align:right}
+#fuelApp .dblk{border-top:1px solid var(--line);padding:10px 0 4px}
+#fuelApp .pgrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px 10px;margin-top:4px;padding-bottom:6px}
+#fuelApp .pp{display:flex;flex-direction:column;gap:3px;margin:0;font-size:.85rem}
+#fuelApp .pgrid .tamt{width:100%}
+#fuelApp .pgrid .tamt input{width:100%;min-width:0}
 #fuelApp .err{color:var(--warn);margin:0}
 #fuelApp .fbtn{font:inherit;font-weight:600;padding:11px 14px;border-radius:10px;border:0;background:var(--accent);color:var(--on);cursor:pointer;width:100%;margin-top:12px}
 #fuelApp .fbtn.sec{background:none;border:1px solid var(--line);color:var(--warn);margin-top:10px}
@@ -228,13 +247,21 @@ td:last-child,th:last-child{text-align:right}
 <div class="fcard" id="fsplit">
   <label style="margin-top:0">Split the fuel cost between</label>
   <div id="fpeople"></div>
+  <div style="display:flex;gap:8px;margin-top:12px;align-items:stretch">
+    <input id="fnewp" type="text" placeholder="New tenant name" aria-label="New tenant name" autocomplete="off" style="flex:1;min-width:0">
+    <button class="fbtn" id="faddp" type="button" style="width:auto;margin:0;padding:11px 16px">Add tenant</button>
+  </div>
   <p class="fempty" style="margin-top:10px;font-size:.85rem">Only checked people share the cost, equally.</p>
+  <label>Fuel cost per day</label>
+  <div id="fdays"></div>
 </div>
 
 <div class="fcard" id="fdaily">
-  <label for="fdate" style="margin-top:0">Save this trip to the daily log</label>
-  <input id="fdate" type="date">
-  <button class="fbtn" id="fsave" type="button">Save trip to the log</button>
+  <label style="margin-top:0">Pick the days you drove</label>
+  <div id="fcal"></div>
+  <label>Trip for each selected day: a total, and an amount for each person</label>
+  <div id="fsel"></div>
+  <button class="fbtn" id="fsave" type="button">Save selected days to the log</button>
   <p class="fempty" id="fmsg" aria-live="polite" style="margin-top:10px"></p>
   <label>Daily log this month</label>
   <div id="flog"></div>
@@ -694,10 +721,12 @@ window.logDel=id=>{S.bills=S.bills.filter(b=>b.id!==id);save();render()};
 /* Fuel daily log lives in S.meta.fuelLog (so it belongs to the open month) and only reaches the statements when added */
 const FL=()=>S.meta.fuelLog||(S.meta.fuelLog=[]);
 const byDay=(x,y)=>(x.day+x.id).localeCompare(y.day+y.id);
+function splitEq(c,ids){const o={};if(!ids.length)return o;const base=Math.floor(c/ids.length);let r=c-base*ids.length;ids.forEach(id=>{o[id]=base+(r>0?1:0);if(r>0)r--});return o}
+const entryAmts=e=>e.amts||splitEq(e.c,e.ids.filter(id=>S.people.some(p=>p.id===id)));
 function fuelTotals(){const t={},cnt={},first={},last={};
- FL().slice().sort(byDay).forEach(e=>{const ids=e.ids.filter(id=>S.people.some(p=>p.id===id));if(!ids.length)return;
-  const base=Math.floor(e.c/ids.length);let r=e.c-base*ids.length;
-  ids.forEach(id=>{t[id]=(t[id]||0)+base+(r>0?1:0);if(r>0)r--;cnt[id]=(cnt[id]||0)+1;first[id]=first[id]||e.day;last[id]=e.day})});
+ FL().slice().sort(byDay).forEach(e=>{const am=entryAmts(e);
+  Object.keys(am).forEach(id=>{if(!(am[id]>0)||!S.people.some(p=>p.id===id))return;
+   t[id]=(t[id]||0)+am[id];cnt[id]=(cnt[id]||0)+1;first[id]=first[id]||e.day;last[id]=e.day})});
  return {t,cnt,first,last}}
 function fuelDesc(pid){const f=fuelTotals(),n=f.cnt[pid]||0;if(!n)return '';
  return `${n} ${n===1?'trip':'trips'}, ${f.first[pid]===f.last[pid]?dLabel(f.first[pid]):dLabel(f.first[pid])+' to '+dLabel(f.last[pid])}`}
@@ -707,10 +736,17 @@ function syncFuelBill(force){
  if(!ids.length){S.bills=S.bills.filter(x=>x!==b);return}
  if(!b){b={id:uid(),name:'Fuel – monthly total',amount:'',mode:'fixed',a:{},fuelMonthly:true};S.bills.push(b)}
  b.a={};let tot=0;ids.forEach(i=>{b.a[i]=(f.t[i]/100).toFixed(2);tot+=f.t[i]});b.amount=(tot/100).toFixed(2)}
-window.fuelLogList=()=>FL().slice().sort(byDay).map(e=>({id:e.id,label:dLabel(e.day),cents:e.c,names:e.ids.map(id=>S.people.find(p=>p.id===id)).filter(Boolean).map(pname)}));
+const sumC=o=>Object.keys(o).reduce((t,k)=>t+o[k],0);
+window.fuelLogSet=(id,dollars)=>{const e=FL().find(x=>x.id===id);if(!e)return;const c=Math.max(0,Math.round(dollars*100)),am=entryAmts(e);
+ let ids=Object.keys(am).filter(k=>am[k]>0);if(!ids.length)ids=e.ids.filter(k=>S.people.some(p=>p.id===k));
+ e.amts=splitEq(c,ids);e.c=c;syncFuelBill(false);save();render()};
+window.fuelLogSetPerson=(id,pid,dollars)=>{const e=FL().find(x=>x.id===id);if(!e)return;const am={...entryAmts(e)},c=Math.max(0,Math.round(dollars*100));
+ if(c>0)am[pid]=c;else delete am[pid];e.amts=am;e.c=sumC(am);e.ids=Object.keys(am);syncFuelBill(false);save();render()};
+window.fuelLogList=()=>FL().slice().sort(byDay).map(e=>{const am=entryAmts(e);return {id:e.id,day:e.day,label:dLabel(e.day),cents:sumC(am),amts:am,names:S.people.filter(p=>am[p.id]>0).map(pname)}});
 window.fuelMonthly=()=>{const f=fuelTotals();return {added:!!S.bills.find(b=>b.fuelMonthly),rows:S.people.filter(p=>f.t[p.id]>0).map(p=>({name:pname(p),cents:f.t[p.id],trips:f.cnt[p.id]}))}};
-window.logFuel=(day,cost)=>{const ids=S.people.filter(p=>!(S.fuelOff&&S.fuelOff[p.id])).map(p=>p.id);
- FL().push({id:uid(),day,c:Math.round(cost*100),ids});syncFuelBill(false);save();render()};
+window.logFuel=(day,cost,amts)=>{const ids=S.people.filter(p=>!(S.fuelOff&&S.fuelOff[p.id])).map(p=>p.id);
+ const am=amts||splitEq(Math.round(cost*100),ids);
+ FL().push({id:uid(),day,c:sumC(am),ids:Object.keys(am),amts:am});syncFuelBill(false);save();render()};
 window.fuelLogDel=id=>{S.meta.fuelLog=FL().filter(e=>e.id!==id);syncFuelBill(false);save();render()};
 window.fuelAddToBill=()=>{syncFuelBill(true);save();render()};
 window.fuelRemoveFromBill=()=>{S.bills=S.bills.filter(b=>!b.fuelMonthly);save();render()};
@@ -725,6 +761,7 @@ window.logPm=list=>{list.forEach(e=>{
  if(e.equal){b.mode='equal';b.amount=(Math.round(e.amount*100)/100).toFixed(2);S.people.forEach(p=>b.a[p.id]=false);e.names.forEach(n=>{b.a[personByName(n).id]=true})}
  else{b.mode='fixed';let t=0;e.shares.forEach(x=>{b.a[personByName(x.name).id]=(x.c/100).toFixed(2);t+=x.c});b.amount=(t/100).toFixed(2)}});
  save();render()};
+window.fuelAddPerson=name=>{const np={id:uid(),name:(name||'').trim()||'Tenant '+(S.people.length+1)};S.people.push(np);skipSaved(np);save();render();return np};
 window.fuelPeople=()=>S.people.map(p=>({id:p.id,name:pname(p),on:!(S.fuelOff&&S.fuelOff[p.id])}));
 window.fuelSelect=(id,on)=>{S.fuelOff=S.fuelOff||{};if(on)delete S.fuelOff[id];else S.fuelOff[id]=true;
  const b=S.bills.find(x=>x.fuel);if(b){b.a=b.a||{};if(on)delete b.a[id];else b.a[id]=false}save();render()};
@@ -940,15 +977,69 @@ function renderPeople(){
   if(!list.length)box.textContent="Add people in the Calculator tab first.";
 }
 const today=()=>{const d=new Date();return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0")};
+const cal={y:new Date().getFullYear(),m:new Date().getMonth(),sel:{},st:{},anchor:null};
+const ymdF=d=>d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0");
+const dayName=k=>new Date(k+"T00:00").toLocaleDateString("en-US",{weekday:"short",month:"short",day:"numeric"});
+const splitEq=(c,ids)=>{const o={};if(!ids.length)return o;const base=Math.floor(c/ids.length);let r=c-base*ids.length;ids.forEach(id=>{o[id]=base+(r>0?1:0);if(r>0)r--});return o};
+function dollarBox(value,attrs,label){const a=document.createElement("span");a.className="tamt";a.appendChild(document.createTextNode("$"));
+  const i=document.createElement("input");i.type="number";i.inputMode="decimal";i.step="0.01";i.min="0";i.placeholder="0.00";i.value=value;
+  Object.keys(attrs).forEach(k=>i.dataset[k]=attrs[k]);i.setAttribute("aria-label",label);a.appendChild(i);return a}
+function personGrid(people,getVal,attrs,dayLabel){const g=document.createElement("div");g.className="pgrid";
+  people.forEach(p=>{const l=document.createElement("label");l.className="pp";const n=document.createElement("span");n.textContent=p.name;l.appendChild(n);
+    l.appendChild(dollarBox(getVal(p.id),Object.assign({pid:p.id},attrs),p.name+" on "+dayLabel));g.appendChild(l)});return g}
+function newDay(k){const c=costNow(),ppl=window.fuelPeople(),ids=ppl.filter(x=>x.on).map(x=>x.id);
+  const am=c===null?{}:splitEq(Math.round(c*100),ids),st={total:c===null?"":c.toFixed(2),amt:{}};
+  ppl.forEach(x=>{st.amt[x.id]=am[x.id]?(am[x.id]/100).toFixed(2):""});return st}
+function renderDays(){
+  const box=$("fdays");if(!box||!window.fuelLogList)return;
+  const nm={};window.fuelPeople().forEach(p=>nm[p.id]=p.name);
+  const days={};
+  const put=(k,am,pend)=>{const d=days[k]||(days[k]={am:{},pend:false});Object.keys(am).forEach(id=>{d.am[id]=(d.am[id]||0)+am[id]});if(pend)d.pend=true};
+  window.fuelLogList().forEach(x=>put(x.day,x.amts,false));
+  Object.keys(cal.sel).forEach(k=>{const st=cal.st[k],am={};if(!st)return;
+    Object.keys(st.amt).forEach(id=>{const c=Math.round((parseFloat(st.amt[id])||0)*100);if(c>0)am[id]=c});
+    if(Object.keys(am).length)put(k,am,true)});
+  const keys=Object.keys(days).sort();box.innerHTML="";
+  if(!keys.length){const p=document.createElement("p");p.className="fempty";p.textContent="Pick days on the calendar to see each day’s total fuel cost here.";box.appendChild(p);return}
+  let grand=0;
+  keys.forEach(k=>{const d=days[k],ids=Object.keys(d.am),tot=ids.reduce((t,id)=>t+d.am[id],0);grand+=tot;
+    const r=document.createElement("div");r.className="trow";
+    const w=document.createElement("span");w.className="twho";w.textContent=dayName(k);
+    const sm=document.createElement("small");sm.textContent=ids.map(id=>(nm[id]||"Someone")+" "+money(d.am[id]/100)).join(" · ")+(d.pend?" · includes unsaved":"");w.appendChild(sm);
+    const b=document.createElement("b");b.textContent=money(tot/100);r.appendChild(w);r.appendChild(b);box.appendChild(r)});
+  const f=document.createElement("div");f.style.cssText="display:flex;justify-content:space-between;border-top:2px solid var(--ink);padding:8px 0;font-weight:700";
+  f.innerHTML="<span>Total fuel cost</span><span></span>";f.lastChild.textContent=money(grand/100);box.appendChild(f);
+}
+function renderCal(){
+  const box=$("fcal");if(!box)return;
+  const used={};(window.fuelLogList?window.fuelLogList():[]).forEach(x=>{used[x.day]=(used[x.day]||0)+1});
+  const first=new Date(cal.y,cal.m,1),lead=first.getDay(),dim=new Date(cal.y,cal.m+1,0).getDate(),n=Object.keys(cal.sel).length;
+  let h='<div class="calh"><button type="button" data-cal="prev" aria-label="Previous month">‹</button><b>'+first.toLocaleDateString("en-US",{month:"long",year:"numeric"})+'</b><button type="button" data-cal="next" aria-label="Next month">›</button></div><div class="calg">';
+  ["S","M","T","W","T","F","S"].forEach(d=>{h+='<span class="dow">'+d+'</span>'});
+  for(let i=0;i<lead;i++)h+='<span></span>';
+  for(let d=1;d<=dim;d++){const dt=new Date(cal.y,cal.m,d),k=ymdF(dt),on=!!cal.sel[k],u=!!used[k];
+    h+='<button type="button" class="cal-d'+(on?' on':'')+(u?' used':'')+'" data-d="'+k+'" aria-pressed="'+on+'" aria-label="'+dt.toLocaleDateString("en-US",{weekday:"long",month:"long",day:"numeric"})+(u?', trip already logged':'')+'">'+d+'</button>'}
+  h+='</div><div class="calf"><span>'+n+(n===1?' day':' days')+' selected · a dot marks days with a logged trip</span><button type="button" data-cal="clear">Clear</button></div>';
+  box.innerHTML=h;
+  const sel=$("fsel"),days=Object.keys(cal.sel).sort(),ppl=window.fuelPeople?window.fuelPeople():[];sel.innerHTML="";
+  if(!days.length)sel.innerHTML='<p class="fempty">Tap days on the calendar. Each day gets a total and a box for every person.</p>';
+  days.forEach(k=>{const st=cal.st[k],blk=document.createElement("div");blk.className="dblk";
+    const r=document.createElement("div");r.className="trow";r.style.borderTop="0";
+    const w=document.createElement("b");w.className="twho";w.textContent=dayName(k);
+    r.appendChild(w);r.appendChild(dollarBox(st.total,{day:k,role:"total"},"Trip total for "+dayName(k)));blk.appendChild(r);
+    blk.appendChild(personGrid(ppl,id=>st.amt[id]||"",{day:k},dayName(k)));sel.appendChild(blk)});
+  renderDays();
+}
 function renderLog(){
   const box=$("flog");if(!box||!window.fuelLogList)return;
-  if(!$("fdate").value)$("fdate").value=today();
-  const list=window.fuelLogList();box.innerHTML="";let tot=0;
-  list.forEach(x=>{tot+=x.cents;const r=document.createElement("div");
-    r.style.cssText="display:flex;gap:8px;align-items:center;justify-content:space-between;border-top:1px solid var(--line);padding:8px 0";
-    const t=document.createElement("span");t.textContent=x.label+" · "+money(x.cents/100)+" · "+(x.names.join(", ")||"nobody");
+  const list=window.fuelLogList(),ppl=window.fuelPeople();box.innerHTML="";let tot=0;
+  list.forEach(x=>{tot+=x.cents;const blk=document.createElement("div");blk.className="dblk";
+    const r=document.createElement("div");r.className="trow";r.style.borderTop="0";
+    const t=document.createElement("b");t.className="twho";t.textContent=x.label;
     const bt=document.createElement("button");bt.type="button";bt.className="fbtn sec";bt.style.cssText="width:auto;margin:0;padding:6px 10px";bt.textContent="Delete";bt.dataset.logdel=x.id;
-    r.appendChild(t);r.appendChild(bt);box.appendChild(r)});
+    r.appendChild(t);r.appendChild(dollarBox((x.cents/100).toFixed(2),{logtotal:x.id},"Trip total for "+x.label));r.appendChild(bt);blk.appendChild(r);
+    blk.appendChild(personGrid(ppl,id=>x.amts[id]>0?(x.amts[id]/100).toFixed(2):"",{logid:x.id},x.label));box.appendChild(blk)});
+  renderCal();
   $("ftot").textContent=list.length?list.length+(list.length===1?" trip":" trips")+" logged, "+money(tot/100)+" total.":"No trips saved yet.";
   const mt=window.fuelMonthly(),m=$("fmonth");m.innerHTML="";let sum=0;
   mt.rows.forEach(x=>{sum+=x.cents;const r=document.createElement("div");
@@ -963,18 +1054,50 @@ function renderLog(){
   $("fremove").classList.toggle("hidden",!mt.added);
   $("fadded").textContent=mt.added?"These totals are on the statements and update when you change the log.":"";
 }
+$("flog").addEventListener("change",e=>{const d=e.target.dataset;if(!d)return;const v=parseFloat(e.target.value);
+  if(d.logtotal){if(isFinite(v)&&v>=0)window.fuelLogSet(d.logtotal,v)}
+  else if(d.logid&&d.pid){window.fuelLogSetPerson(d.logid,d.pid,isFinite(v)?v:0)}
+  else return;
+  renderLog()});
+$("fcal").addEventListener("click",e=>{const b=e.target.closest("button");if(!b)return;
+  if(b.dataset.cal){if(b.dataset.cal==="clear"){cal.sel={};cal.st={};cal.anchor=null}else{const d=new Date(cal.y,cal.m+(b.dataset.cal==="next"?1:-1),1);cal.y=d.getFullYear();cal.m=d.getMonth()}renderCal();return}
+  const k=b.dataset.d;if(!k)return;
+  const add=day=>{if(!cal.sel[day]){cal.sel[day]=1;if(!cal.st[day])cal.st[day]=newDay(day)}};
+  if(e.shiftKey&&cal.anchor){const a1=cal.anchor<k?cal.anchor:k,b1=cal.anchor<k?k:cal.anchor,dd=new Date(a1+"T00:00"),end=new Date(b1+"T00:00");
+    for(let g=0;dd<=end&&g<400;g++){add(ymdF(dd));dd.setDate(dd.getDate()+1)}}
+  else if(cal.sel[k])delete cal.sel[k];else add(k);
+  cal.anchor=k;renderCal()});
+/* Typing a total re-splits it equally between the people who have an amount; typing a person's amount updates the total */
+$("fsel").addEventListener("input",e=>{const d=e.target.dataset;if(!d||!d.day)return;const st=cal.st[d.day];if(!st)return;
+  const inputs=[...$("fsel").querySelectorAll('input[data-day="'+d.day+'"]')],pin=inputs.filter(i=>i.dataset.pid),tin=inputs.find(i=>i.dataset.role==="total");
+  if(d.role==="total"){st.total=e.target.value;
+    let ids=pin.filter(i=>parseFloat(i.value)>0).map(i=>i.dataset.pid);if(!ids.length)ids=window.fuelPeople().filter(x=>x.on).map(x=>x.id);
+    const am=splitEq(Math.round((parseFloat(st.total)||0)*100),ids);
+    pin.forEach(i=>{const c=am[i.dataset.pid];i.value=c?(c/100).toFixed(2):"";st.amt[i.dataset.pid]=i.value})}
+  else if(d.pid){st.amt[d.pid]=e.target.value;
+    const sum=pin.reduce((t,i)=>t+Math.round((parseFloat(i.value)||0)*100),0);st.total=sum?(sum/100).toFixed(2):"";tin.value=st.total}
+  renderDays()});
 $("flog").addEventListener("click",e=>{const id=e.target.dataset&&e.target.dataset.logdel;if(id){window.fuelLogDel(id);renderLog()}});
 $("fadd").onclick=()=>{let note="";if(auto.checked){auto.checked=false;sync();note=" The live fuel bill was turned off so fuel isn’t counted twice."}
   window.fuelAddToBill();renderLog();$("fadded").textContent+=note};
 $("fremove").onclick=()=>{window.fuelRemoveFromBill();renderLog()};
 $("fsave").onclick=()=>{
-  const m=$("fmsg"),day=$("fdate").value,c=costNow(),n=window.fuelPeople().filter(x=>x.on).length;
-  if(!day){m.textContent="Pick a date.";return}
-  if(c===null){m.textContent="Enter distance, mileage and price first.";return}
-  if(n===0){m.textContent="Select at least one person to share this trip.";return}
-  window.logFuel(day,c);
-  m.textContent="Saved "+money(c)+" for "+day+", split between "+n+(n===1?" person":" people")+".";renderLog();
+  const m=$("fmsg"),days=Object.keys(cal.sel).sort();
+  if(!days.length){m.textContent="Tap at least one day on the calendar.";return}
+  const out=[];
+  for(const k of days){const st=cal.st[k],am={};
+    Object.keys(st.amt).forEach(id=>{const c=Math.round((parseFloat(st.amt[id])||0)*100);if(c>0)am[id]=c});
+    if(!Object.keys(am).length){m.textContent="Enter an amount for at least one person on "+dayName(k)+".";return}
+    out.push([k,am])}
+  out.forEach(x=>window.logFuel(x[0],0,x[1]));
+  cal.sel={};cal.st={};cal.anchor=null;
+  const tot=out.reduce((t,x)=>t+Object.keys(x[1]).reduce((a,id)=>a+x[1][id],0),0);
+  m.textContent="Saved "+out.length+(out.length===1?" trip":" trips")+" ("+money(tot/100)+").";renderLog();
 };
+function addTenant(){const i=$("fnewp"),np=window.fuelAddPerson(i.value);i.value="";
+  renderPeople();renderCal();renderLog();sync();$("fmsg").textContent="Added "+np.name+". They start with no amounts on saved trips; enter theirs in the boxes."}
+$("faddp").onclick=addTenant;
+$("fnewp").addEventListener("keydown",e=>{if(e.key==="Enter"){e.preventDefault();addTenant()}});
 window.refreshFuelPeople=()=>{renderPeople();renderLog();sync()};
 $("fpeople").addEventListener("change",e=>{const i=e.target;if(i.dataset&&i.dataset.pid){window.fuelSelect(i.dataset.pid,i.checked);sync()}});
 ["input","change","click"].forEach(t=>$("fuelApp").addEventListener(t,sync));
